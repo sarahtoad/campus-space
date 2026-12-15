@@ -98,7 +98,6 @@ fun RoleBadge(role: UserRole) {
         UserRole.ADMIN -> Triple(Color(0xFFFEF3C7), Color(0xFF92400E), "ADMIN")
         UserRole.TEACHER -> Triple(Color(0xFFDBEAFE), Color(0xFF1E40AF), "TEACHER")
         UserRole.CLUB -> Triple(Color(0xFFCCFBF1), Color(0xFF0F766E), "CLUB")
-        UserRole.SPECTATEUR -> Triple(Color(0xFFE2E8F0), Color(0xFF475569), "VISITOR")
     }
 
     Surface(
@@ -172,7 +171,6 @@ fun UserAvatar(
         UserRole.ADMIN -> Color(0xFFFEF3C7) to Color(0xFF92400E)
         UserRole.TEACHER -> Color(0xFFDBEAFE) to Color(0xFF1E3A8A)
         UserRole.CLUB -> Color(0xFFCCFBF1) to Color(0xFF0F766E)
-        UserRole.SPECTATEUR -> Color(0xFFE2E8F0) to Color(0xFF475569)
     }
 
     val initials = name

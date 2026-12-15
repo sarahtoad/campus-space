@@ -1,7 +1,6 @@
 package com.example.myapplication.data
 
 enum class UserRole {
-    SPECTATEUR,
     TEACHER,
     CLUB,
     ADMIN

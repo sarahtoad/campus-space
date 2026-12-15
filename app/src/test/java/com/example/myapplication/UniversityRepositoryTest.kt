@@ -13,14 +13,13 @@ class UniversityRepositoryTest {
     @Test
     fun testRoomsGeneration() {
         val rooms = UniversityRepository.rooms.value
-        // Total rooms should be 75 (5 departments * 15 rooms per dept)
-        assertEquals(75, rooms.size)
+        assertEquals(53, rooms.size)
 
-        val departments = setOf("Informatique", "SM", "SNV", "Math", "Architecture")
+        val departments = setOf("Informatique", "SM", "SNV", "Math")
         val roomDepartments = rooms.map { it.department }.toSet()
 
-        // Verify all 5 departments are present
-        assertEquals(departments, roomDepartments)
+        assertTrue(roomDepartments.containsAll(departments))
+        assertEquals(5, rooms.count { it.type == com.example.myapplication.data.RoomType.LAB })
     }
 
     @Test
@@ -41,8 +40,8 @@ class UniversityRepositoryTest {
     fun testReservationFlow() {
         val initialCount = UniversityRepository.reservations.value.size
         UniversityRepository.requestReservation(
-            roomId = "room_1",
-            roomName = "Amphi Informatique",
+            roomId = "bldg_a_amphi_a",
+            roomName = "Amphi A",
             userId = "user_123",
             userName = "Dr. Test",
             userRole = UserRole.TEACHER,
@@ -53,7 +52,7 @@ class UniversityRepositoryTest {
         val updatedReservations = UniversityRepository.reservations.value
         assertEquals(initialCount + 1, updatedReservations.size)
         val created = updatedReservations.last()
-        assertEquals("Amphi Informatique", created.roomName)
+        assertEquals("Amphi A", created.roomName)
         assertEquals(ReservationStatus.PENDING, created.status)
 
         UniversityRepository.updateReservationStatus(created.reservationId, ReservationStatus.APPROVED)
@@ -62,20 +61,12 @@ class UniversityRepositoryTest {
     }
 
     @Test
-    fun testChatFlowAndSpectateurRestriction() {
-        assertFalse(UniversityRepository.canAccessChat(UserRole.SPECTATEUR))
+    fun testChatFlowForAuthorizedRoles() {
         assertTrue(UniversityRepository.canAccessChat(UserRole.TEACHER))
         assertTrue(UniversityRepository.canAccessChat(UserRole.CLUB))
         assertTrue(UniversityRepository.canAccessChat(UserRole.ADMIN))
 
-        val beforeSpectatorAttempt = UniversityRepository.messages.value.size
-        UniversityRepository.sendMessage(
-            senderId = "guest_1",
-            senderName = "Visitor",
-            text = "Should not be posted",
-            senderRole = UserRole.SPECTATEUR
-        )
-        assertEquals(beforeSpectatorAttempt, UniversityRepository.messages.value.size)
+        val beforeCount = UniversityRepository.messages.value.size
 
         UniversityRepository.sendMessage(
             senderId = "user_123",
@@ -83,7 +74,7 @@ class UniversityRepositoryTest {
             text = "Hello campus chat!"
         )
         val updatedMessages = UniversityRepository.messages.value
-        assertEquals(beforeSpectatorAttempt + 1, updatedMessages.size)
+        assertEquals(beforeCount + 1, updatedMessages.size)
         assertEquals("Hello campus chat!", updatedMessages.last().text)
     }
 }

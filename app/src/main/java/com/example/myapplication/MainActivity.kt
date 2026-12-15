@@ -46,9 +46,9 @@ class MainActivity : ComponentActivity() {
                 ) {
                     var isLoggedIn by remember { mutableStateOf(false) }
                     var currentAccount by remember { mutableStateOf<UserAccount?>(null) }
-                    var currentUserId by remember { mutableStateOf("guest") }
-                    var currentUserName by remember { mutableStateOf("Campus Visitor") }
-                    var currentUserRole by remember { mutableStateOf(UserRole.SPECTATEUR) }
+                    var currentUserId by remember { mutableStateOf("") }
+                    var currentUserName by remember { mutableStateOf("") }
+                    var currentUserRole by remember { mutableStateOf(UserRole.TEACHER) }
                     var selectedTab by remember { mutableStateOf(AppTab.SPACES) }
 
                     val rooms by UniversityRepository.rooms.collectAsState()
@@ -68,9 +68,9 @@ class MainActivity : ComponentActivity() {
                     fun performLogout() {
                         isLoggedIn = false
                         currentAccount = null
-                        currentUserId = "guest"
-                        currentUserName = "Campus Visitor"
-                        currentUserRole = UserRole.SPECTATEUR
+                        currentUserId = ""
+                        currentUserName = ""
+                        currentUserRole = UserRole.TEACHER
                         selectedTab = AppTab.SPACES
                         selectedRoomForReservation = null
                     }
@@ -87,25 +87,7 @@ class MainActivity : ComponentActivity() {
                                     else -> AppTab.SPACES
                                 }
                                 isLoggedIn = true
-                            },
-                            onContinueAsSpectateur = { guestName ->
-                                currentAccount = null
-                                currentUserId = "guest_" + System.currentTimeMillis()
-                                currentUserName = guestName
-                                currentUserRole = UserRole.SPECTATEUR
-                                selectedTab = AppTab.SPACES
-                                isLoggedIn = true
                             }
-                        )
-                    } else if (currentUserRole == UserRole.SPECTATEUR) {
-                        // Spectators only see the read-only Spaces directory — no Chat, no Dashboard, no Profile
-                        SpectateurScreen(
-                            userName = currentUserName,
-                            userRole = UserRole.SPECTATEUR,
-                            rooms = rooms,
-                            reservations = reservations,
-                            onRoomSelected = { _, _ -> },
-                            onLogout = { performLogout() }
                         )
                     } else {
                         // Authenticated Portal (Admin, Teacher, Club) with organized bottom NavigationBar
@@ -178,8 +160,7 @@ class MainActivity : ComponentActivity() {
                                             reservations = reservations,
                                             onRoomSelected = { room, date ->
                                                 selectedRoomForReservation = room to date
-                                            },
-                                            onLogout = { performLogout() }
+                                            }
                                         )
                                     }
                                     AppTab.DASHBOARD -> {

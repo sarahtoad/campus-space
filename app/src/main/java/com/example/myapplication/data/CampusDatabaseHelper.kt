@@ -12,7 +12,7 @@ class CampusDatabaseHelper(
 
     companion object {
         const val DATABASE_NAME = "campus_space.db"
-        const val DATABASE_VERSION = 1
+        const val DATABASE_VERSION = 5
 
         // Table names
         private const val TABLE_USERS = "users"
@@ -139,6 +139,45 @@ class CampusDatabaseHelper(
         onCreate(db)
     }
 
+    override fun onOpen(db: SQLiteDatabase) {
+        super.onOpen(db)
+        if (!db.isReadOnly) {
+            syncSeededRooms(db)
+        }
+    }
+
+    private fun syncSeededRooms(db: SQLiteDatabase) {
+        val seededRooms = UniversityRepository.buildInitialRooms()
+        val seededIds = seededRooms.map { it.roomId }.toSet()
+        db.beginTransaction()
+        try {
+            seededRooms.forEach { room ->
+                val values = room.toContentValues()
+                val updated = db.update(TABLE_ROOMS, values, "$COL_ROOM_ID = ?", arrayOf(room.roomId))
+                if (updated == 0) {
+                    db.insert(TABLE_ROOMS, null, values)
+                }
+            }
+
+            val existingIds = mutableListOf<String>()
+            db.query(TABLE_ROOMS, arrayOf(COL_ROOM_ID), null, null, null, null, null).use { cursor ->
+                while (cursor.moveToNext()) {
+                    existingIds.add(cursor.getString(0))
+                }
+            }
+            existingIds.filter { it !in seededIds }.forEach { obsoleteId ->
+                db.delete(
+                    TABLE_ROOMS,
+                    "$COL_ROOM_ID = ? AND NOT EXISTS (SELECT 1 FROM $TABLE_RESERVATIONS WHERE $COL_RES_ROOM_ID = ?)",
+                    arrayOf(obsoleteId, obsoleteId)
+                )
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
     private fun seedDatabase(db: SQLiteDatabase) {
         db.beginTransaction()
         try {
@@ -187,7 +226,7 @@ class CampusDatabaseHelper(
                     username = it.getString(it.getColumnIndexOrThrow(COL_USERNAME)),
                     passwordHash = it.getString(it.getColumnIndexOrThrow(COL_PASSWORD_HASH)),
                     fullName = it.getString(it.getColumnIndexOrThrow(COL_FULL_NAME)),
-                    role = parseEnum(it.getString(it.getColumnIndexOrThrow(COL_ROLE)), UserRole.SPECTATEUR),
+                    role = parseEnum(it.getString(it.getColumnIndexOrThrow(COL_ROLE)), UserRole.TEACHER),
                     department = it.getString(it.getColumnIndexOrThrow(COL_DEPARTMENT)),
                     email = it.getString(it.getColumnIndexOrThrow(COL_EMAIL)),
                     title = it.getString(it.getColumnIndexOrThrow(COL_TITLE))

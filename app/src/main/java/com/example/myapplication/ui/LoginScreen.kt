@@ -30,8 +30,7 @@ import com.example.myapplication.data.UserRole
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LoginScreen(
-    onLoginSuccess: (userAccount: UserAccount) -> Unit,
-    onContinueAsSpectateur: (guestName: String) -> Unit
+    onLoginSuccess: (userAccount: UserAccount) -> Unit
 ) {
     var selectedRole by remember { mutableStateOf(UserRole.TEACHER) }
     var usernameInput by remember { mutableStateOf("") }
@@ -156,17 +155,6 @@ fun LoginScreen(
                     },
                     modifier = Modifier.weight(1f)
                 )
-
-                RoleSelectionChip(
-                    title = "Visitor",
-                    icon = Icons.Default.Search,
-                    isSelected = selectedRole == UserRole.SPECTATEUR,
-                    onClick = {
-                        selectedRole = UserRole.SPECTATEUR
-                        errorMessage = null
-                    },
-                    modifier = Modifier.weight(1f)
-                )
             }
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -195,7 +183,6 @@ fun LoginScreen(
                                 UserRole.ADMIN -> "System Administrator Sign In"
                                 UserRole.TEACHER -> "Faculty Member Sign In"
                                 UserRole.CLUB -> "Student Organization Sign In"
-                                UserRole.SPECTATEUR -> "Read-Only Space Directory"
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold,
@@ -205,162 +192,102 @@ fun LoginScreen(
 
                     Spacer(modifier = Modifier.height(16.dp))
 
-                    if (selectedRole != UserRole.SPECTATEUR) {
-                        OutlinedTextField(
-                            value = usernameInput,
-                            onValueChange = {
-                                usernameInput = it
-                                errorMessage = null
-                            },
-                            label = { Text(if (selectedRole == UserRole.ADMIN) "Admin Username" else "Username / ID") },
-                            leadingIcon = { Icon(Icons.Default.Person, contentDescription = "User") },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true,
-                            shape = RoundedCornerShape(12.dp)
-                        )
+                    OutlinedTextField(
+                        value = usernameInput,
+                        onValueChange = {
+                            usernameInput = it
+                            errorMessage = null
+                        },
+                        label = { Text(if (selectedRole == UserRole.ADMIN) "Admin Username" else "Username / ID") },
+                        leadingIcon = { Icon(Icons.Default.Person, contentDescription = "User") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp)
+                    )
 
-                        Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
 
-                        OutlinedTextField(
-                            value = passwordInput,
-                            onValueChange = {
-                                passwordInput = it
-                                errorMessage = null
-                            },
-                            label = { Text("Password") },
-                            leadingIcon = { Icon(Icons.Default.Lock, contentDescription = "Password") },
-                            trailingIcon = {
-                                TextButton(onClick = { passwordVisible = !passwordVisible }) {
+                    OutlinedTextField(
+                        value = passwordInput,
+                        onValueChange = {
+                            passwordInput = it
+                            errorMessage = null
+                        },
+                        label = { Text("Password") },
+                        leadingIcon = { Icon(Icons.Default.Lock, contentDescription = "Password") },
+                        trailingIcon = {
+                            TextButton(onClick = { passwordVisible = !passwordVisible }) {
+                                Text(
+                                    text = if (passwordVisible) "Hide" else "Show",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        },
+                        visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp)
+                    )
+
+                    Spacer(modifier = Modifier.height(18.dp))
+
+                    AnimatedVisibility(visible = errorMessage != null) {
+                        errorMessage?.let { errorText ->
+                            Surface(
+                                color = MaterialTheme.colorScheme.errorContainer,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 14.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        Icons.Default.Warning,
+                                        contentDescription = "Error",
+                                        tint = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
                                     Text(
-                                        text = if (passwordVisible) "Hide" else "Show",
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold
+                                        text = errorText,
+                                        color = MaterialTheme.colorScheme.onErrorContainer,
+                                        fontSize = 12.sp
                                     )
                                 }
-                            },
-                            visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true,
-                            shape = RoundedCornerShape(12.dp)
-                        )
-
-                        Spacer(modifier = Modifier.height(18.dp))
-
-                        AnimatedVisibility(visible = errorMessage != null) {
-                            errorMessage?.let { errorText ->
-                                Surface(
-                                    color = MaterialTheme.colorScheme.errorContainer,
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(bottom = 14.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(12.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(
-                                            Icons.Default.Warning,
-                                            contentDescription = "Error",
-                                            tint = MaterialTheme.colorScheme.error,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(
-                                            text = errorText,
-                                            color = MaterialTheme.colorScheme.onErrorContainer,
-                                            fontSize = 12.sp
-                                        )
-                                    }
-                                }
                             }
                         }
+                    }
 
-                        Button(
-                            onClick = {
-                                val result = UniversityRepository.authenticate(usernameInput, passwordInput, selectedRole)
-                                if (result.success && result.user != null) {
-                                    onLoginSuccess(result.user)
-                                } else {
-                                    errorMessage = result.errorMessage ?: "Invalid credentials."
-                                }
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(50.dp),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (selectedRole == UserRole.ADMIN) {
-                                    MaterialTheme.colorScheme.tertiary
-                                } else {
-                                    MaterialTheme.colorScheme.primary
-                                }
-                            )
-                        ) {
-                            Text(
-                                text = if (selectedRole == UserRole.ADMIN) "Sign In as Admin" else "Sign In",
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    } else {
-                        Surface(
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Info,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = "Visitors can browse room availability only. Booking and Campus Messages require an authorized account.",
-                                    fontSize = 12.sp,
-                                    lineHeight = 16.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                    Button(
+                        onClick = {
+                            val result = UniversityRepository.authenticate(usernameInput, passwordInput, selectedRole)
+                            if (result.success && result.user != null) {
+                                onLoginSuccess(result.user)
+                            } else {
+                                errorMessage = result.errorMessage ?: "Invalid credentials."
                             }
-                        }
-
-                        Spacer(modifier = Modifier.height(14.dp))
-
-                        OutlinedTextField(
-                            value = usernameInput,
-                            onValueChange = { usernameInput = it },
-                            label = { Text("Display Name (Optional)") },
-                            placeholder = { Text("e.g. Campus Visitor") },
-                            leadingIcon = { Icon(Icons.Default.Person, contentDescription = "Guest") },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true,
-                            shape = RoundedCornerShape(12.dp)
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (selectedRole == UserRole.ADMIN) {
+                                MaterialTheme.colorScheme.tertiary
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            }
                         )
-
-                        Spacer(modifier = Modifier.height(16.dp))
-
-                        Button(
-                            onClick = {
-                                val name = if (usernameInput.isBlank()) "Campus Visitor" else usernameInput.trim()
-                                onContinueAsSpectateur(name)
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(50.dp),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)
-                        ) {
-                            Text(
-                                text = "Browse Spaces as Visitor",
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
+                    ) {
+                        Text(
+                            text = if (selectedRole == UserRole.ADMIN) "Sign In as Admin" else "Sign In",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
                 }
             }
@@ -435,12 +362,12 @@ fun LoginScreen(
                         Spacer(modifier = Modifier.height(6.dp))
                         DemoAccountRow(
                             roleName = "Student Club",
-                            username = "club.robotics",
+                            username = "Open Source",
                             password = "club123",
                             role = UserRole.CLUB,
                             onSelect = {
                                 selectedRole = UserRole.CLUB
-                                usernameInput = "club.robotics"
+                                usernameInput = "Open Source"
                                 passwordInput = "club123"
                                 errorMessage = null
                             }

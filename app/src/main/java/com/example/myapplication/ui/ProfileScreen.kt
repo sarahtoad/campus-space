@@ -252,7 +252,6 @@ fun ProfileScreen(
                             UserRole.ADMIN -> "System Administrator"
                             UserRole.TEACHER -> "Faculty Member"
                             UserRole.CLUB -> "Accredited Student Club"
-                            UserRole.SPECTATEUR -> "Visitor (Read-Only)"
                         }
                     )
                 }

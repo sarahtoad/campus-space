@@ -54,30 +54,30 @@ object UniversityRepository {
 
         // Club Accounts
         UserAccount(
-            username = "club.robotics",
+            username = "Open Source",
             passwordHash = "club123",
-            fullName = "Robotics & AI Club",
+            fullName = "Open Source Club",
             role = UserRole.CLUB,
             department = "Informatique",
-            email = "robotics@clubs.campusspace.edu",
+            email = "open.sourceclub@univ-alger.dz",
             title = "Accredited Student Organization"
         ),
         UserAccount(
-            username = "club.science",
+            username = "Quanta",
             passwordHash = "club123",
-            fullName = "Science Society",
+            fullName = "Quanta Science Club",
             role = UserRole.CLUB,
             department = "SNV",
-            email = "science@clubs.campusspace.edu",
+            email = "quanta@clubs.campusspace.edu",
             title = "Accredited Student Organization"
         ),
         UserAccount(
-            username = "club.art",
+            username = "HBC",
             passwordHash = "club123",
-            fullName = "Architecture & Design Club",
+            fullName = "Hopebuds club",
             role = UserRole.CLUB,
             department = "Architecture",
-            email = "design@clubs.campusspace.edu",
+            email = "hbc@clubs.campusspace.edu",
             title = "Accredited Student Organization"
         )
     )
@@ -85,8 +85,8 @@ object UniversityRepository {
     val seedReservations = listOf(
         Reservation(
             reservationId = "res_1",
-            roomId = "room_1",
-            roomName = "Amphi Informatique",
+            roomId = "bldg_a_amphi_a",
+            roomName = "Amphi A",
             userId = "prof.smith",
             userName = "Dr. Alan Smith",
             userRole = UserRole.TEACHER,
@@ -97,10 +97,10 @@ object UniversityRepository {
         ),
         Reservation(
             reservationId = "res_2",
-            roomId = "room_2",
-            roomName = "TD Informatique 1",
-            userId = "club.robotics",
-            userName = "Robotics & AI Club",
+            roomId = "bldg_Info_lab1",
+            roomName = "Lab 1",
+            userId = "Open Source",
+            userName = "Open Source Club",
             userRole = UserRole.CLUB,
             date = "2023-11-20",
             timeSlot = "10:00 - 12:00",
@@ -109,8 +109,8 @@ object UniversityRepository {
         ),
         Reservation(
             reservationId = "res_3",
-            roomId = "room_1",
-            roomName = "Amphi Informatique",
+            roomId = "bldg_c_amphi_benbadis",
+            roomName = "Amphi Benbadis",
             userId = "prof.johnson",
             userName = "Dr. Sarah Johnson",
             userRole = UserRole.TEACHER,
@@ -134,15 +134,15 @@ object UniversityRepository {
             messageId = "2",
             senderId = "prof.smith",
             senderName = "Dr. Alan Smith",
-            text = "Hello everyone, Amphi Informatique is reserved for the Algorithmique Exam on Nov 20 (08:00 - 10:00).",
+            text = "Hello everyone, Amphi A (Building A - Rectorat) is reserved for the Algorithmique Exam on Nov 20 (08:00 - 10:00).",
             timestamp = System.currentTimeMillis() - 60000,
             senderRole = UserRole.TEACHER
         ),
         ChatMessage(
             messageId = "3",
-            senderId = "club.robotics",
-            senderName = "Robotics & AI Club",
-            text = "Thanks! We'll be hosting our AI Workshop in TD Informatique 1 right after at 10:00.",
+            senderId = "Open Source",
+            senderName = "Open Source Club",
+            text = "Thanks! We'll be hosting our AI Workshop in Lab 1 (Building C - Informatique) right after at 10:00.",
             timestamp = System.currentTimeMillis() - 30000,
             senderRole = UserRole.CLUB
         )
@@ -177,7 +177,7 @@ object UniversityRepository {
     }
 
     fun canAccessChat(role: UserRole): Boolean {
-        return role != UserRole.SPECTATEUR
+        return true
     }
 
     fun authenticate(usernameInput: String, passwordInput: String, selectedRole: UserRole): AuthResult {
@@ -214,56 +214,102 @@ object UniversityRepository {
 
     fun buildInitialRooms(): List<Room> {
         val list = mutableListOf<Room>()
-        val departments = listOf("Informatique", "SM", "SNV", "Math", "Architecture")
 
-        var roomIdCounter = 1
-        for (dept in departments) {
-            // 1 Amphi per department
+        fun add(
+            id: String,
+            name: String,
+            type: RoomType,
+            capacity: Int,
+            building: String,
+            department: String,
+            isAvail: Boolean = true
+        ) {
             list.add(
                 Room(
-                    roomId = "room_$roomIdCounter",
-                    name = "Amphi $dept",
-                    type = RoomType.AMPHI,
-                    capacity = 250,
-                    building = "Building $dept",
-                    department = dept,
-                    isAvailable = roomIdCounter % 2 != 0
+                    roomId = id,
+                    name = name,
+                    type = type,
+                    capacity = capacity,
+                    building = building,
+                    department = department,
+                    isAvailable = isAvail
                 )
             )
-            roomIdCounter++
-
-            // 7 Salles de TD per department
-            for (i in 1..7) {
-                list.add(
-                    Room(
-                        roomId = "room_$roomIdCounter",
-                        name = "TD $dept $i",
-                        type = RoomType.ROOM,
-                        capacity = 40,
-                        building = "Building $dept",
-                        department = dept,
-                        isAvailable = i % 3 != 0
-                    )
-                )
-                roomIdCounter++
-            }
-
-            // 7 Salles de TP per department
-            for (i in 1..7) {
-                list.add(
-                    Room(
-                        roomId = "room_$roomIdCounter",
-                        name = "TP $dept $i",
-                        type = RoomType.LAB,
-                        capacity = 30,
-                        building = "Building $dept",
-                        department = dept,
-                        isAvailable = i % 4 != 0
-                    )
-                )
-                roomIdCounter++
-            }
         }
+
+        // Building A : Rectorat (Informatique)
+        add("bldg_a_amphi_a", "Amphi A", RoomType.AMPHI, 250, "Building A - Rectorat", "Informatique")
+        add("bldg_a_amphi_b", "Amphi B", RoomType.AMPHI, 250, "Building A - Rectorat", "Informatique")
+        add("bldg_a_amphi_c", "Amphi C", RoomType.AMPHI, 250, "Building A - Rectorat", "Informatique")
+        add("bldg_a_salle_r3", "Salle R3", RoomType.ROOM, 40, "Building A - Rectorat", "Informatique")
+
+        // Building C : Département Informatique
+        add("bldg_c_amphi_benbadis", "Amphi Benbadis", RoomType.AMPHI, 250, "Building C - Département Informatique", "Informatique")
+        add("bldg_Info_lab1", "Lab 1", RoomType.LAB, 35, "Building C - Département Informatique", "Informatique")
+        add("bldg_Info_lab2", "Lab 2", RoomType.LAB, 35, "Building C - Département Informatique", "Informatique")
+        add("bldg_Info_lab3", "Lab 3", RoomType.LAB, 35, "Building C - Département Informatique", "Informatique")
+        add("bldg_Info_lab4", "Lab 4", RoomType.LAB, 35, "Building C - Département Informatique", "Informatique")
+        add("bldg_Info_lab5", "Lab 5", RoomType.LAB, 35, "Building C - Département Informatique", "Informatique")
+
+        // Building D : Math & Informatique
+        add("bldg_d_amphi_benbaatouche", "Amphi Benbaatouche", RoomType.AMPHI, 250, "Building D - Math & Info", "Informatique")
+
+        // Building G : Centre de Calcul
+        add("bldg_g_salle_08_geo", "Salle 08 Géo", RoomType.ROOM, 35, "Building G - Centre de Calcul", "SNV")
+        add("bldg_g_salle_09_geo", "Salle 09 Géo", RoomType.ROOM, 35, "Building G - Centre de Calcul", "SNV")
+        add("bldg_g_amphi_geologie", "Amphi Géologie", RoomType.AMPHI, 200, "Building G - Centre de Calcul", "SNV")
+
+        // Building H : Bloc Pédagogique
+        add("bldg_h_salle_ecologie", "Salle Ecologie", RoomType.ROOM, 40, "Building H - Bloc Pédagogique", "SNV")
+        add("bldg_h_salle_14_math", "Salle 14 Math", RoomType.ROOM, 40, "Building H - Bloc Pédagogique", "Math")
+        add("bldg_h_amphi_ait_zaouche", "Amphi Ait Zaouche", RoomType.AMPHI, 200, "Building H - Bloc Pédagogique", "Math")
+        add("bldg_h_amphi_ali_gherib", "Amphi Ali Gherib", RoomType.AMPHI, 200, "Building H - Bloc Pédagogique", "SM")
+
+        // Building I : Département Mathématique
+        add("bldg_i_salle_dep", "Salle dep", RoomType.ROOM, 35, "Building I - Département Mathématique", "Math")
+        add("bldg_i_amphi_science_b", "Amphi Science B", RoomType.AMPHI, 200, "Building I - Département Mathématique", "Math")
+
+        // Building K : Décanat (SM)
+        add("bldg_k_amphi_ampere", "Amphi Ampère", RoomType.AMPHI, 200, "Building K - Décanat", "SM")
+        add("bldg_k_amphi_derraz", "Amphi Derraz", RoomType.AMPHI, 200, "Building K - Décanat", "SM")
+        add("bldg_k_amphi_kouaci", "Amphi Kouaci", RoomType.AMPHI, 200, "Building K - Décanat", "SM")
+        add("bldg_k_salle_14_sm", "Salle 14 SM", RoomType.ROOM, 40, "Building K - Décanat", "SM")
+        add("bldg_k_salle_15", "Salle 15", RoomType.ROOM, 40, "Building K - Décanat", "SM")
+        add("bldg_k_salle_16", "Salle 16", RoomType.ROOM, 40, "Building K - Décanat", "SM")
+        add("bldg_k_salle_17", "Salle 17", RoomType.ROOM, 40, "Building K - Décanat", "SM")
+        add("bldg_k_salle_18", "Salle 18", RoomType.ROOM, 40, "Building K - Décanat", "SM")
+        add("bldg_k_salle_19", "Salle 19", RoomType.ROOM, 40, "Building K - Décanat", "SM")
+        add("bldg_k_salle_20", "Salle 20", RoomType.ROOM, 40, "Building K - Décanat", "SM")
+        add("bldg_k_salle_21", "Salle 21", RoomType.ROOM, 40, "Building K - Décanat", "SM")
+        add("bldg_k_salle_22", "Salle 22", RoomType.ROOM, 40, "Building K - Décanat", "SM")
+
+        // Building M : Bâtiment Mathématiques/UFC (Informatique)
+        add("bldg_m_salle_02", "Salle 02", RoomType.ROOM, 40, "Building M - Math/UFC", "Informatique")
+        add("bldg_m_salle_03", "Salle 03", RoomType.ROOM, 40, "Building M - Math/UFC", "Informatique")
+        add("bldg_m_salle_04", "Salle 04", RoomType.ROOM, 40, "Building M - Math/UFC", "Informatique")
+        add("bldg_m_salle_05", "Salle 05", RoomType.ROOM, 40, "Building M - Math/UFC", "Informatique")
+        add("bldg_m_salle_06", "Salle 06", RoomType.ROOM, 40, "Building M - Math/UFC", "Informatique")
+        add("bldg_m_salle_07", "Salle 7", RoomType.ROOM, 40, "Building M - Math/UFC", "Informatique")
+        add("bldg_m_salle_08", "Salle 8", RoomType.ROOM, 40, "Building M - Math/UFC", "Informatique")
+        add("bldg_m_salle_09", "Salle 9", RoomType.ROOM, 40, "Building M - Math/UFC", "Informatique")
+        add("bldg_m_salle_10", "Salle 10", RoomType.ROOM, 40, "Building M - Math/UFC", "Informatique")
+        add("bldg_m_salle_33", "Salle 33", RoomType.ROOM, 40, "Building M - Math/UFC", "Informatique")
+        add("bldg_m_salle_34", "Salle 34", RoomType.ROOM, 40, "Building M - Math/UFC", "Informatique")
+        add("bldg_m_salle_101", "Salle 101", RoomType.ROOM, 40, "Building M - Math/UFC", "Informatique")
+        add("bldg_m_salle_103", "Salle 103", RoomType.ROOM, 40, "Building M - Math/UFC", "Informatique")
+        add("bldg_m_salle_grande_01", "Salle Grande 01", RoomType.AMPHI, 150, "Building M - Math/UFC", "Informatique")
+        add("bldg_m_salle_2_4etage", "Salle 2 (4ème étage)", RoomType.ROOM, 40, "Building M - Math/UFC", "Informatique")
+        add("bldg_m_salle_cours", "Salle Cours", RoomType.ROOM, 50, "Building M - Math/UFC", "Informatique")
+
+        // Building O : Galénique
+        add("bldg_o_grande_salle", "Grande Salle", RoomType.AMPHI, 200, "Building O - Galénique", "SM")
+        add("bldg_o_amphi_hygiene", "Amphi Hygiène", RoomType.AMPHI, 200, "Building O - Galénique", "Informatique")
+
+        // Building P : Département SNV
+        add("bldg_p_amphi_matibane", "Amphi Matibane", RoomType.AMPHI, 250, "Building P - Département SNV", "SNV")
+        add("bldg_p_amphi_chellali", "Amphi Chellali", RoomType.AMPHI, 250, "Building P - Département SNV", "SNV")
+        add("bldg_p_amphi_laghouiter", "Amphi Laghouiter", RoomType.AMPHI, 250, "Building P - Département SNV", "SNV")
+
 
         return list
     }
@@ -296,7 +342,7 @@ object UniversityRepository {
             helper.insertReservation(newRes)
             _reservations.value = helper.getAllReservations()
         } else {
-            _reservations.value = _reservations.value + newRes
+            _reservations.value += newRes
         }
     }
 
@@ -317,8 +363,7 @@ object UniversityRepository {
     }
 
     fun isRoomBookedAt(roomId: String, date: String, timeSlot: String): Boolean {
-        if (date.isBlank()) return false
-        return _reservations.value.any { res ->
+        return date.isNotBlank() && _reservations.value.any { res ->
             res.roomId == roomId &&
                 res.date == date &&
                 (timeSlot.isBlank() || res.timeSlot == timeSlot) &&
@@ -329,6 +374,7 @@ object UniversityRepository {
     fun getBookedSlotsForDate(roomId: String, date: String): Set<String> {
         if (date.isBlank()) return emptySet()
         return _reservations.value
+            .asSequence()
             .filter { it.roomId == roomId && it.date == date && it.status == ReservationStatus.APPROVED }
             .map { it.timeSlot }
             .toSet()
@@ -340,7 +386,7 @@ object UniversityRepository {
         text: String,
         senderRole: UserRole = UserRole.TEACHER
     ) {
-        if (text.isBlank() || senderRole == UserRole.SPECTATEUR) return
+        if (text.isBlank()) return
         val msg = ChatMessage(
             messageId = UUID.randomUUID().toString(),
             senderId = senderId,
@@ -355,7 +401,7 @@ object UniversityRepository {
             helper.insertMessage(msg)
             _messages.value = helper.getAllMessages()
         } else {
-            _messages.value = _messages.value + msg
+            _messages.value += msg
         }
     }
 }

@@ -33,9 +33,9 @@ class CampusDatabaseHelperTest {
     }
 
     @Test
-    fun seededDatabaseContainsUsersAnd75Rooms() {
+    fun seededDatabaseContainsUsersAnd53Rooms() {
         val rooms = dbHelper.getAllRooms()
-        assertEquals(75, rooms.size)
+        assertEquals(53, rooms.size)
 
         val admin = dbHelper.findUser("admin", UserRole.ADMIN)
         assertNotNull(admin)
@@ -50,8 +50,8 @@ class CampusDatabaseHelperTest {
         val initialCount = dbHelper.getAllReservations().size
         val newRes = Reservation(
             reservationId = "test_res_1",
-            roomId = "room_1",
-            roomName = "Amphi Informatique",
+            roomId = "bldg_a_amphi_a",
+            roomName = "Amphi A",
             userId = "prof.smith",
             userName = "Dr. Alan Smith",
             userRole = UserRole.TEACHER,
@@ -76,8 +76,8 @@ class CampusDatabaseHelperTest {
         val initialCount = dbHelper.getAllMessages().size
         val msg = ChatMessage(
             messageId = "test_msg_1",
-            senderId = "club.robotics",
-            senderName = "Robotics & AI Club",
+            senderId = "Open Source",
+            senderName = "Open Source Club",
             text = "Meeting moved to TP Informatique 1.",
             timestamp = System.currentTimeMillis(),
             senderRole = UserRole.CLUB

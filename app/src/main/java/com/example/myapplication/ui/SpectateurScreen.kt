@@ -36,12 +36,12 @@ fun SpectateurScreen(
     userRole: UserRole,
     rooms: List<Room>,
     reservations: List<Reservation>,
-    onRoomSelected: (Room, String) -> Unit,
-    onLogout: () -> Unit
+    onRoomSelected: (Room, String) -> Unit
 ) {
     var searchQuery by remember { mutableStateOf("") }
     var selectedTypeFilter by remember { mutableStateOf<RoomType?>(null) }
     var selectedDeptFilter by remember { mutableStateOf<String?>(null) }
+    var selectedSpecificRoomName by remember { mutableStateOf<String?>(null) }
 
     var selectedDateFilter by remember { mutableStateOf("2023-11-20") }
     var selectedTimeSlotFilter by remember { mutableStateOf<String?>(null) }
@@ -51,8 +51,28 @@ fun SpectateurScreen(
     var showTimePickerMenu by remember { mutableStateOf(false) }
     var showTypePickerMenu by remember { mutableStateOf(false) }
     var showDeptPickerMenu by remember { mutableStateOf(false) }
+    var showSpecificRoomPickerMenu by remember { mutableStateOf(false) }
 
-    val departments = listOf("Informatique", "SM", "SNV", "Math", "Architecture")
+    val departments = remember(rooms) {
+        rooms.map { it.department }.distinct().filter { it.isNotBlank() }.sorted().ifEmpty { listOf("Informatique", "SM", "SNV", "Math") }
+    }
+    val specificRoomNames = remember(rooms, selectedTypeFilter, selectedDeptFilter) {
+        rooms
+            .filter { room ->
+                (selectedTypeFilter == null || room.type == selectedTypeFilter) &&
+                (selectedDeptFilter == null || room.department == selectedDeptFilter)
+            }
+            .map { it.name }
+            .distinct()
+            .sorted()
+    }
+
+    LaunchedEffect(selectedTypeFilter, selectedDeptFilter) {
+        if (selectedSpecificRoomName != null && selectedSpecificRoomName !in specificRoomNames) {
+            selectedSpecificRoomName = null
+        }
+    }
+
     val timeSlots = listOf("08:00 - 10:00", "10:00 - 12:00", "13:00 - 15:00", "15:00 - 17:00")
 
     fun isBooked(room: Room): Boolean {
@@ -70,16 +90,19 @@ fun SpectateurScreen(
             room.department.contains(searchQuery, ignoreCase = true)
         val matchesType = selectedTypeFilter == null || room.type == selectedTypeFilter
         val matchesDept = selectedDeptFilter == null || room.department == selectedDeptFilter
+        val matchesSpecificRoom = selectedSpecificRoomName == null ||
+            room.name.equals(selectedSpecificRoomName, ignoreCase = true)
         val booked = isBooked(room)
         val matchesAvailability = !onlyShowAvailable || !booked
 
-        matchesSearch && matchesType && matchesDept && matchesAvailability
+        matchesSearch && matchesType && matchesDept && matchesSpecificRoom && matchesAvailability
     }
 
     val availableCount = filteredRooms.count { !isBooked(it) }
     val hasActiveFilters = selectedTimeSlotFilter != null ||
         selectedTypeFilter != null ||
         selectedDeptFilter != null ||
+        selectedSpecificRoomName != null ||
         searchQuery.isNotEmpty() ||
         onlyShowAvailable
 
@@ -99,32 +122,10 @@ fun SpectateurScreen(
                             RoleBadge(role = userRole)
                         }
                         Text(
-                            text = if (userRole == UserRole.SPECTATEUR) {
-                                "Guest: $userName"
-                            } else {
-                                "Signed in as $userName"
-                            },
+                            text = "Signed in as $userName",
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                    }
-                },
-                actions = {
-                    if (userRole == UserRole.SPECTATEUR) {
-                        FilledTonalButton(
-                            onClick = onLogout,
-                            shape = RoundedCornerShape(10.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            modifier = Modifier.padding(end = 10.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Person,
-                                contentDescription = "Sign In",
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Sign In", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        }
                     }
                 },
                 colors = TopAppBarDefaults.smallTopAppBarColors(
@@ -141,36 +142,6 @@ fun SpectateurScreen(
                 .padding(padding)
                 .padding(horizontal = 16.dp, vertical = 10.dp)
         ) {
-            // Read-only notice for Spectators
-            if (userRole == UserRole.SPECTATEUR) {
-                Surface(
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 10.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Info,
-                            contentDescription = "Visitor info",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = "Visitor mode: Browse room schedules in real time. Sign in as a Teacher, Club, or Admin to book spaces or access messages.",
-                            fontSize = 12.sp,
-                            lineHeight = 16.sp,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    }
-                }
-            }
 
             // Search & Filters Card
             Surface(
@@ -502,6 +473,153 @@ fun SpectateurScreen(
                         }
                     }
 
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    // Specific Amphi / Salle Dropdown Row
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        val specificRoomTitle = when (selectedTypeFilter) {
+                            RoomType.AMPHI -> "Specific Amphi"
+                            RoomType.ROOM -> "Specific Salle / TD"
+                            RoomType.LAB -> "Specific Lab"
+                            null -> "Specific Amphi / Salle"
+                        }
+
+                        val allLabel = when (selectedTypeFilter) {
+                            RoomType.AMPHI -> "All Amphis"
+                            RoomType.ROOM -> "All Salles / TD"
+                            RoomType.LAB -> "All Labs"
+                            null -> "All Amphis & Salles"
+                        }
+
+                        Surface(
+                            onClick = { showSpecificRoomPickerMenu = true },
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (selectedSpecificRoomName != null) {
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                            },
+                            border = BorderStroke(
+                                1.dp,
+                                if (selectedSpecificRoomName != null) {
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+                                } else {
+                                    MaterialTheme.colorScheme.outlineVariant
+                                }
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Place,
+                                        contentDescription = null,
+                                        tint = if (selectedSpecificRoomName != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Column {
+                                        Text(
+                                            text = specificRoomTitle,
+                                            fontSize = 10.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Text(
+                                            text = selectedSpecificRoomName ?: allLabel,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (selectedSpecificRoomName != null) {
+                                        IconButton(
+                                            onClick = { selectedSpecificRoomName = null },
+                                            modifier = Modifier.size(24.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Close,
+                                                contentDescription = "Clear specific room filter",
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    }
+                                    Icon(
+                                        imageVector = Icons.Default.KeyboardArrowDown,
+                                        contentDescription = "Select specific room",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        DropdownMenu(
+                            expanded = showSpecificRoomPickerMenu,
+                            onDismissRequest = { showSpecificRoomPickerMenu = false },
+                            modifier = Modifier.heightIn(max = 300.dp)
+                        ) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = allLabel,
+                                        fontWeight = if (selectedSpecificRoomName == null) FontWeight.Bold else FontWeight.Normal
+                                    )
+                                },
+                                trailingIcon = if (selectedSpecificRoomName == null) {
+                                    {
+                                        Icon(
+                                            imageVector = Icons.Default.Check,
+                                            contentDescription = "Selected",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                } else null,
+                                onClick = {
+                                    selectedSpecificRoomName = null
+                                    showSpecificRoomPickerMenu = false
+                                }
+                            )
+
+                            specificRoomNames.forEach { roomName ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = roomName,
+                                            fontWeight = if (selectedSpecificRoomName == roomName) FontWeight.Bold else FontWeight.Normal
+                                        )
+                                    },
+                                    trailingIcon = if (selectedSpecificRoomName == roomName) {
+                                        {
+                                            Icon(
+                                                imageVector = Icons.Default.Check,
+                                                contentDescription = "Selected",
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    } else null,
+                                    onClick = {
+                                        selectedSpecificRoomName = roomName
+                                        showSpecificRoomPickerMenu = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+
                     Spacer(modifier = Modifier.height(6.dp))
 
                     // Available Only Toggle Row
@@ -578,6 +696,7 @@ fun SpectateurScreen(
                             searchQuery = ""
                             selectedTypeFilter = null
                             selectedDeptFilter = null
+                            selectedSpecificRoomName = null
                             selectedTimeSlotFilter = null
                             onlyShowAvailable = false
                         }
@@ -925,7 +1044,7 @@ fun EnhancedRoomCard(
                     }
                 } else {
                     Text(
-                        text = if (userRole == UserRole.SPECTATEUR) "Read-only" else "Managed",
+                        text = "Managed",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant

@@ -1,5 +1,6 @@
 package com.example.myapplication.data
 
+import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -7,8 +8,10 @@ import java.util.UUID
 
 object UniversityRepository {
 
-    // Pre-registered official user accounts
-    val validAccounts = listOf(
+    private var dbHelper: CampusDatabaseHelper? = null
+
+    // Seed user accounts (persisted in SQLite `users` table on first launch)
+    val seedAccounts = listOf(
         // Single System Admin Account
         UserAccount(
             username = "admin",
@@ -79,6 +82,100 @@ object UniversityRepository {
         )
     )
 
+    val seedReservations = listOf(
+        Reservation(
+            reservationId = "res_1",
+            roomId = "room_1",
+            roomName = "Amphi Informatique",
+            userId = "prof.smith",
+            userName = "Dr. Alan Smith",
+            userRole = UserRole.TEACHER,
+            date = "2023-11-20",
+            timeSlot = "08:00 - 10:00",
+            status = ReservationStatus.APPROVED,
+            purpose = "Algorithmique Exam"
+        ),
+        Reservation(
+            reservationId = "res_2",
+            roomId = "room_2",
+            roomName = "TD Informatique 1",
+            userId = "club.robotics",
+            userName = "Robotics & AI Club",
+            userRole = UserRole.CLUB,
+            date = "2023-11-20",
+            timeSlot = "10:00 - 12:00",
+            status = ReservationStatus.APPROVED,
+            purpose = "AI Workshop Session"
+        ),
+        Reservation(
+            reservationId = "res_3",
+            roomId = "room_1",
+            roomName = "Amphi Informatique",
+            userId = "prof.johnson",
+            userName = "Dr. Sarah Johnson",
+            userRole = UserRole.TEACHER,
+            date = "2023-11-21",
+            timeSlot = "13:00 - 15:00",
+            status = ReservationStatus.PENDING,
+            purpose = "Math Lecture"
+        )
+    )
+
+    val seedMessages = listOf(
+        ChatMessage(
+            messageId = "1",
+            senderId = "admin",
+            senderName = "System Administrator",
+            text = "Welcome to the CampusSpace Coordination Channel for Faculty, Clubs, and Administration.",
+            timestamp = System.currentTimeMillis() - 120000,
+            senderRole = UserRole.ADMIN
+        ),
+        ChatMessage(
+            messageId = "2",
+            senderId = "prof.smith",
+            senderName = "Dr. Alan Smith",
+            text = "Hello everyone, Amphi Informatique is reserved for the Algorithmique Exam on Nov 20 (08:00 - 10:00).",
+            timestamp = System.currentTimeMillis() - 60000,
+            senderRole = UserRole.TEACHER
+        ),
+        ChatMessage(
+            messageId = "3",
+            senderId = "club.robotics",
+            senderName = "Robotics & AI Club",
+            text = "Thanks! We'll be hosting our AI Workshop in TD Informatique 1 right after at 10:00.",
+            timestamp = System.currentTimeMillis() - 30000,
+            senderRole = UserRole.CLUB
+        )
+    )
+
+    private val _rooms = MutableStateFlow(buildInitialRooms())
+    val rooms: StateFlow<List<Room>> = _rooms.asStateFlow()
+
+    private val _reservations = MutableStateFlow(seedReservations)
+    val reservations: StateFlow<List<Reservation>> = _reservations.asStateFlow()
+
+    private val _messages = MutableStateFlow(seedMessages)
+    val messages: StateFlow<List<ChatMessage>> = _messages.asStateFlow()
+
+    /**
+     * Initializes the SQLite database helper and loads persisted state into reactive StateFlows.
+     * Safe to call multiple times (only initializes once).
+     */
+    @Synchronized
+    fun init(context: Context) {
+        if (dbHelper != null) return
+        val helper = CampusDatabaseHelper(context.applicationContext)
+        dbHelper = helper
+        refreshFromDatabase()
+    }
+
+    private fun refreshFromDatabase() {
+        val helper = dbHelper ?: return
+        _rooms.value = helper.getAllRooms()
+        _reservations.value = helper.getAllReservations()
+        _messages.value = helper.getAllMessages()
+    }
+
     fun canAccessChat(role: UserRole): Boolean {
         return role != UserRole.SPECTATEUR
     }
@@ -91,20 +188,18 @@ object UniversityRepository {
             return AuthResult(success = false, errorMessage = "Please enter both Username/ID and Password.")
         }
 
+        val match = dbHelper?.findUser(username, selectedRole)
+            ?: seedAccounts.find { it.role == selectedRole && it.username.equals(username, ignoreCase = true) }
+
         if (selectedRole == UserRole.ADMIN) {
-            val adminAcc = validAccounts.find { it.role == UserRole.ADMIN }!!
-            return if (username.equals(adminAcc.username, ignoreCase = true) && password == adminAcc.passwordHash) {
-                AuthResult(success = true, user = adminAcc)
+            return if (match != null && match.passwordHash == password) {
+                AuthResult(success = true, user = match)
             } else {
                 AuthResult(
                     success = false,
                     errorMessage = "Access Denied: Only the official System Administrator account can log in as Admin."
                 )
             }
-        }
-
-        val match = validAccounts.find {
-            it.role == selectedRole && it.username.equals(username, ignoreCase = true)
         }
 
         return if (match != null && match.passwordHash == password) {
@@ -117,86 +212,7 @@ object UniversityRepository {
         }
     }
 
-    private val _rooms = MutableStateFlow<List<Room>>(emptyList())
-    val rooms: StateFlow<List<Room>> = _rooms.asStateFlow()
-
-    private val _reservations = MutableStateFlow<List<Reservation>>(
-        listOf(
-            Reservation(
-                reservationId = "res_1",
-                roomId = "room_1",
-                roomName = "Amphi Informatique",
-                userId = "prof.smith",
-                userName = "Dr. Alan Smith",
-                userRole = UserRole.TEACHER,
-                date = "2023-11-20",
-                timeSlot = "08:00 - 10:00",
-                status = ReservationStatus.APPROVED,
-                purpose = "Algorithmique Exam"
-            ),
-            Reservation(
-                reservationId = "res_2",
-                roomId = "room_2",
-                roomName = "TD Informatique 1",
-                userId = "club.robotics",
-                userName = "Robotics & AI Club",
-                userRole = UserRole.CLUB,
-                date = "2023-11-20",
-                timeSlot = "10:00 - 12:00",
-                status = ReservationStatus.APPROVED,
-                purpose = "AI Workshop Session"
-            ),
-            Reservation(
-                reservationId = "res_3",
-                roomId = "room_1",
-                roomName = "Amphi Informatique",
-                userId = "prof.johnson",
-                userName = "Dr. Sarah Johnson",
-                userRole = UserRole.TEACHER,
-                date = "2023-11-21",
-                timeSlot = "13:00 - 15:00",
-                status = ReservationStatus.PENDING,
-                purpose = "Math Lecture"
-            )
-        )
-    )
-    val reservations: StateFlow<List<Reservation>> = _reservations.asStateFlow()
-
-    private val _messages = MutableStateFlow<List<ChatMessage>>(
-        listOf(
-            ChatMessage(
-                messageId = "1",
-                senderId = "admin",
-                senderName = "System Administrator",
-                text = "Welcome to the CampusSpace Coordination Channel for Faculty, Clubs, and Administration.",
-                timestamp = System.currentTimeMillis() - 120000,
-                senderRole = UserRole.ADMIN
-            ),
-            ChatMessage(
-                messageId = "2",
-                senderId = "prof.smith",
-                senderName = "Dr. Alan Smith",
-                text = "Hello everyone, Amphi Informatique is reserved for the Algorithmique Exam on Nov 20 (08:00 - 10:00).",
-                timestamp = System.currentTimeMillis() - 60000,
-                senderRole = UserRole.TEACHER
-            ),
-            ChatMessage(
-                messageId = "3",
-                senderId = "club.robotics",
-                senderName = "Robotics & AI Club",
-                text = "Thanks! We'll be hosting our AI Workshop in TD Informatique 1 right after at 10:00.",
-                timestamp = System.currentTimeMillis() - 30000,
-                senderRole = UserRole.CLUB
-            )
-        )
-    )
-    val messages: StateFlow<List<ChatMessage>> = _messages.asStateFlow()
-
-    init {
-        generateInitialRooms()
-    }
-
-    private fun generateInitialRooms() {
+    fun buildInitialRooms(): List<Room> {
         val list = mutableListOf<Room>()
         val departments = listOf("Informatique", "SM", "SNV", "Math", "Architecture")
 
@@ -249,7 +265,7 @@ object UniversityRepository {
             }
         }
 
-        _rooms.value = list
+        return list
     }
 
     fun requestReservation(
@@ -274,15 +290,28 @@ object UniversityRepository {
             status = ReservationStatus.PENDING,
             purpose = purpose
         )
-        _reservations.value = _reservations.value + newRes
+
+        val helper = dbHelper
+        if (helper != null) {
+            helper.insertReservation(newRes)
+            _reservations.value = helper.getAllReservations()
+        } else {
+            _reservations.value = _reservations.value + newRes
+        }
     }
 
     fun updateReservationStatus(reservationId: String, status: ReservationStatus) {
-        _reservations.value = _reservations.value.map {
-            if (it.reservationId == reservationId) {
-                it.copy(status = status)
-            } else {
-                it
+        val helper = dbHelper
+        if (helper != null) {
+            helper.updateReservationStatus(reservationId, status)
+            _reservations.value = helper.getAllReservations()
+        } else {
+            _reservations.value = _reservations.value.map {
+                if (it.reservationId == reservationId) {
+                    it.copy(status = status)
+                } else {
+                    it
+                }
             }
         }
     }
@@ -291,9 +320,9 @@ object UniversityRepository {
         if (date.isBlank()) return false
         return _reservations.value.any { res ->
             res.roomId == roomId &&
-                    res.date == date &&
-                    (timeSlot.isBlank() || res.timeSlot == timeSlot) &&
-                    res.status == ReservationStatus.APPROVED
+                res.date == date &&
+                (timeSlot.isBlank() || res.timeSlot == timeSlot) &&
+                res.status == ReservationStatus.APPROVED
         }
     }
 
@@ -320,6 +349,13 @@ object UniversityRepository {
             timestamp = System.currentTimeMillis(),
             senderRole = senderRole
         )
-        _messages.value = _messages.value + msg
+
+        val helper = dbHelper
+        if (helper != null) {
+            helper.insertMessage(msg)
+            _messages.value = helper.getAllMessages()
+        } else {
+            _messages.value = _messages.value + msg
+        }
     }
 }

@@ -37,6 +37,7 @@ enum class AppTab(val label: String, val icon: ImageVector) {
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        UniversityRepository.init(applicationContext)
         setContent {
             MyApplicationTheme {
                 Surface(

@@ -1,5 +1,6 @@
 package com.example.myapplication
 
+import com.example.myapplication.data.ReservationStatus
 import com.example.myapplication.data.UniversityRepository
 import com.example.myapplication.data.UserRole
 import org.junit.Assert.assertEquals
@@ -23,10 +24,24 @@ class UniversityRepositoryTest {
     }
 
     @Test
+    fun testAuthentication() {
+        val adminResult = UniversityRepository.authenticate("admin", "admin123", UserRole.ADMIN)
+        assertTrue(adminResult.success)
+        assertEquals(UserRole.ADMIN, adminResult.user?.role)
+
+        val badAdmin = UniversityRepository.authenticate("prof.smith", "teacher123", UserRole.ADMIN)
+        assertFalse(badAdmin.success)
+
+        val teacherResult = UniversityRepository.authenticate("prof.smith", "teacher123", UserRole.TEACHER)
+        assertTrue(teacherResult.success)
+        assertEquals("Dr. Alan Smith", teacherResult.user?.fullName)
+    }
+
+    @Test
     fun testReservationFlow() {
         val initialCount = UniversityRepository.reservations.value.size
         UniversityRepository.requestReservation(
-            roomId = "amphi_1",
+            roomId = "room_1",
             roomName = "Amphi Informatique",
             userId = "user_123",
             userName = "Dr. Test",
@@ -37,7 +52,13 @@ class UniversityRepositoryTest {
         )
         val updatedReservations = UniversityRepository.reservations.value
         assertEquals(initialCount + 1, updatedReservations.size)
-        assertEquals("Amphi Informatique", updatedReservations.last().roomName)
+        val created = updatedReservations.last()
+        assertEquals("Amphi Informatique", created.roomName)
+        assertEquals(ReservationStatus.PENDING, created.status)
+
+        UniversityRepository.updateReservationStatus(created.reservationId, ReservationStatus.APPROVED)
+        val approved = UniversityRepository.reservations.value.first { it.reservationId == created.reservationId }
+        assertEquals(ReservationStatus.APPROVED, approved.status)
     }
 
     @Test

@@ -182,8 +182,17 @@ fun AdminDashboardScreen(
                     contentPadding = PaddingValues(bottom = 12.dp)
                 ) {
                     items(filteredReservations, key = { it.reservationId }) { res ->
+                        // Other requests for the same room, date and slot
+                        val sameSlot = reservations.filter { other ->
+                            other.reservationId != res.reservationId &&
+                                other.roomId == res.roomId &&
+                                other.date == res.date &&
+                                other.timeSlot == res.timeSlot
+                        }
                         AdminReservationCard(
                             reservation = res,
+                            slotApprovedFor = sameSlot.firstOrNull { it.status == ReservationStatus.APPROVED }?.userName,
+                            competingRequests = sameSlot.count { it.status == ReservationStatus.PENDING },
                             onApprove = { onApprove(res.reservationId) },
                             onReject = { onReject(res.reservationId) }
                         )
@@ -197,6 +206,8 @@ fun AdminDashboardScreen(
 @Composable
 fun AdminReservationCard(
     reservation: Reservation,
+    slotApprovedFor: String? = null,
+    competingRequests: Int = 0,
     onApprove: () -> Unit,
     onReject: () -> Unit
 ) {
@@ -274,6 +285,45 @@ fun AdminReservationCard(
             }
 
             if (reservation.status == ReservationStatus.PENDING) {
+                // Several users may ask for the same slot; only one request can be approved.
+                val slotNote = when {
+                    slotApprovedFor != null ->
+                        "This slot is already approved for $slotApprovedFor. This request can only be rejected."
+                    competingRequests == 1 ->
+                        "1 other request is waiting for this slot. Only one can be approved."
+                    competingRequests > 1 ->
+                        "$competingRequests other requests are waiting for this slot. Only one can be approved."
+                    else -> null
+                }
+                if (slotNote != null) {
+                    val noteColor = if (slotApprovedFor != null) StatusOccupied else StatusPending
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Surface(
+                        color = noteColor.copy(alpha = 0.10f),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Info,
+                                contentDescription = null,
+                                tint = noteColor,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = slotNote,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = noteColor
+                            )
+                        }
+                    }
+                }
+
                 Spacer(modifier = Modifier.height(14.dp))
                 Divider(color = MaterialTheme.colorScheme.outlineVariant)
                 Spacer(modifier = Modifier.height(12.dp))
@@ -299,6 +349,7 @@ fun AdminReservationCard(
                     }
                     Button(
                         onClick = onApprove,
+                        enabled = slotApprovedFor == null,
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = StatusAvailable)

@@ -1,6 +1,7 @@
 package com.example.myapplication.data
 
 import android.content.Context
+import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -9,6 +10,14 @@ import java.util.UUID
 object UniversityRepository {
 
     private var dbHelper: CampusDatabaseHelper? = null
+
+    // Online copy (Cloud Firestore). Stays null when Firebase is not configured or in unit tests.
+    private var cloudSync: CloudSync? = null
+    private var syncPrefs: SharedPreferences? = null
+
+    private const val SYNC_PREFS = "campus_cloud_sync"
+    private const val KEY_RESERVATIONS_SYNCED = "reservations_first_sync_done"
+    private const val KEY_MESSAGES_SYNCED = "messages_first_sync_done"
 
     // Seed user accounts (persisted in SQLite `users` table on first launch)
     val seedAccounts = listOf(
@@ -157,16 +166,109 @@ object UniversityRepository {
     private val _messages = MutableStateFlow(seedMessages)
     val messages: StateFlow<List<ChatMessage>> = _messages.asStateFlow()
 
+    // Teacher account requests. They only exist online, so the list stays empty without Firebase.
+    private val _accountRequests = MutableStateFlow<List<AccountRequest>>(emptyList())
+    val accountRequests: StateFlow<List<AccountRequest>> = _accountRequests.asStateFlow()
+
+    /** False when the app runs without Firebase: account requests are then unavailable. */
+    val isOnline: Boolean
+        get() = cloudSync != null
+
     /**
-     * Initializes the SQLite database helper and loads persisted state into reactive StateFlows.
+     * Initializes the SQLite database helper and loads persisted state into reactive StateFlows,
+     * then starts the real-time cloud sync when Firebase is configured.
      * Safe to call multiple times (only initializes once).
      */
     @Synchronized
     fun init(context: Context) {
         if (dbHelper != null) return
-        val helper = CampusDatabaseHelper(context.applicationContext)
+        val appContext = context.applicationContext
+        val helper = CampusDatabaseHelper(appContext)
         dbHelper = helper
         refreshFromDatabase()
+        startCloudSync(appContext)
+    }
+
+    private fun startCloudSync(context: Context) {
+        val cloud = CloudSync.createOrNull(context) ?: return
+        cloudSync = cloud
+        syncPrefs = context.getSharedPreferences(SYNC_PREFS, Context.MODE_PRIVATE)
+        // The app always opens on the login screen: a session left open by an earlier run is closed.
+        cloud.endSession()
+    }
+
+    /**
+     * Starts the real-time copy for the user who just signed in. The security rules only
+     * let signed-in members read, so nothing is listened to before this point.
+     */
+    private fun openSession(cloud: CloudSync, isAdmin: Boolean) {
+        val helper = dbHelper ?: return
+
+        cloud.listenToReservations { cloudItems, fromServer ->
+            mirrorCloudCopy(
+                firstSyncKey = KEY_RESERVATIONS_SYNCED,
+                cloudItems = cloudItems,
+                fromServer = fromServer,
+                localItems = helper::getAllReservations,
+                idOf = { it.reservationId },
+                upload = cloud::saveReservation,
+                replaceLocal = helper::replaceAllReservations
+            )
+            _reservations.value = helper.getAllReservations()
+        }
+        cloud.listenToMessages { cloudItems, fromServer ->
+            mirrorCloudCopy(
+                firstSyncKey = KEY_MESSAGES_SYNCED,
+                cloudItems = cloudItems,
+                fromServer = fromServer,
+                localItems = helper::getAllMessages,
+                idOf = { it.messageId },
+                upload = cloud::saveMessage,
+                replaceLocal = helper::replaceAllMessages
+            )
+            _messages.value = helper.getAllMessages()
+        }
+        if (isAdmin) {
+            cloud.listenToAccountRequests { requests ->
+                _accountRequests.value = requests.sortedBy { it.createdAt }
+            }
+        }
+    }
+
+    /** Closes the online session. Called at logout and each time the login screen opens. */
+    fun signOut() {
+        cloudSync?.endSession()
+        _accountRequests.value = emptyList()
+    }
+
+    /**
+     * Copies the cloud list into the local SQLite table.
+     *
+     * First contact with the server: rows that only exist on this phone (the seed data, or
+     * anything created before the sync existed) are uploaded, so nothing is lost.
+     * Afterwards the cloud is the reference and the local table is a plain mirror of it.
+     */
+    private fun <T> mirrorCloudCopy(
+        firstSyncKey: String,
+        cloudItems: List<T>,
+        fromServer: Boolean,
+        localItems: () -> List<T>,
+        idOf: (T) -> String,
+        upload: (T) -> Unit,
+        replaceLocal: (List<T>) -> Unit
+    ) {
+        val prefs = syncPrefs ?: return
+        if (!prefs.getBoolean(firstSyncKey, false)) {
+            if (!fromServer) return // wait for a real answer from the server
+            val cloudIds = cloudItems.map(idOf).toSet()
+            val localOnly = localItems().filter { idOf(it) !in cloudIds }
+            localOnly.forEach(upload)
+            prefs.edit().putBoolean(firstSyncKey, true).apply()
+            if (localOnly.isNotEmpty()) return // the uploads come back in the next update
+        } else if (!fromServer && cloudItems.isEmpty()) {
+            return // empty offline cache: keep what the phone already has
+        }
+        replaceLocal(cloudItems)
     }
 
     private fun refreshFromDatabase() {
@@ -180,36 +282,181 @@ object UniversityRepository {
         return true
     }
 
+    /**
+     * Checks a demo account against the local SQLite `users` table.
+     * Only used when the app runs without Firebase (local demo mode).
+     */
     fun authenticate(usernameInput: String, passwordInput: String, selectedRole: UserRole): AuthResult {
         val username = usernameInput.trim()
         val password = passwordInput.trim()
 
         if (username.isBlank() || password.isBlank()) {
-            return AuthResult(success = false, errorMessage = "Please enter both Username/ID and Password.")
+            return missingCredentials()
         }
 
         val match = dbHelper?.findUser(username, selectedRole)
             ?: seedAccounts.find { it.role == selectedRole && it.username.equals(username, ignoreCase = true) }
 
-        if (selectedRole == UserRole.ADMIN) {
-            return if (match != null && match.passwordHash == password) {
-                AuthResult(success = true, user = match)
-            } else {
-                AuthResult(
-                    success = false,
-                    errorMessage = "Access Denied: Only the official System Administrator account can log in as Admin."
-                )
-            }
-        }
-
         return if (match != null && match.passwordHash == password) {
             AuthResult(success = true, user = match)
         } else {
-            AuthResult(
+            invalidCredentials(selectedRole)
+        }
+    }
+
+    private fun missingCredentials() =
+        AuthResult(success = false, errorMessage = "Please enter both Username/ID and Password.")
+
+    private fun invalidCredentials(selectedRole: UserRole) = AuthResult(
+        success = false,
+        errorMessage = if (selectedRole == UserRole.ADMIN) {
+            "Access Denied: Only the official System Administrator account can log in as Admin."
+        } else {
+            "Authentication failed: Invalid ${selectedRole.name} ID or Password. Please check your credentials."
+        }
+    )
+
+    /**
+     * Sign-in used by the login screen.
+     *
+     * Online (Firebase configured): the identifier and password are checked by Firebase
+     * Authentication, and the role comes from the online profile. The answer arrives later.
+     * Local demo mode (no Firebase): the demo accounts are checked on the phone, at once.
+     */
+    fun signIn(
+        usernameInput: String,
+        passwordInput: String,
+        selectedRole: UserRole,
+        onResult: (AuthResult) -> Unit
+    ) {
+        val cloud = cloudSync
+        if (cloud == null) {
+            onResult(authenticate(usernameInput, passwordInput, selectedRole))
+            return
+        }
+
+        val username = usernameInput.trim()
+        val password = passwordInput.trim()
+        if (username.isBlank() || password.isBlank()) {
+            onResult(missingCredentials())
+            return
+        }
+
+        cloud.signIn(username, password) { outcome ->
+            when (outcome) {
+                is CloudSignIn.Member -> {
+                    if (outcome.account.role == selectedRole) {
+                        openSession(cloud, isAdmin = selectedRole == UserRole.ADMIN)
+                        onResult(AuthResult(success = true, user = outcome.account))
+                    } else {
+                        // Right password, wrong account type: same answer as a wrong password.
+                        cloud.endSession()
+                        onResult(invalidCredentials(selectedRole))
+                    }
+                }
+                CloudSignIn.WrongCredentials -> onResult(invalidCredentials(selectedRole))
+                CloudSignIn.RequestPending -> onResult(
+                    signInRefused("Your account request is still waiting for the administrator's approval.")
+                )
+                CloudSignIn.RequestRejected -> onResult(
+                    signInRefused("Your account request was refused by the administrator.")
+                )
+                CloudSignIn.RequestIncomplete -> onResult(
+                    signInRefused("Your account request was not completed. Send it again with the same identifier and password.")
+                )
+                CloudSignIn.TooManyAttempts -> onResult(
+                    signInRefused("Too many failed attempts. Wait a few minutes and try again.")
+                )
+                CloudSignIn.Unavailable -> onResult(
+                    signInRefused("No connection: signing in needs internet access.")
+                )
+            }
+        }
+    }
+
+    private fun signInRefused(message: String) = AuthResult(success = false, errorMessage = message)
+
+    /**
+     * Sends a teacher's request to open an account. Nothing is created until the administrator
+     * approves it. [onResult] is called once the server has answered.
+     */
+    fun requestTeacherAccount(
+        usernameInput: String,
+        fullNameInput: String,
+        emailInput: String,
+        passwordInput: String,
+        onResult: (ActionResult) -> Unit
+    ) {
+        val username = usernameInput.trim()
+        val fullName = fullNameInput.trim()
+        val email = emailInput.trim().lowercase()
+        val password = passwordInput.trim()
+
+        val problem = when {
+            username.length !in 3..30 || !username.matches(Regex("[A-Za-z0-9]+([._-][A-Za-z0-9]+)*")) ->
+                "Choose an identifier of 3 to 30 characters: letters and digits, with single dots, dashes or underscores in between."
+            fullName.isBlank() -> "Enter your full name."
+            !email.matches(Regex("[^@\\s]+@[^@\\s]+\\.[^@\\s]+")) -> "Enter a valid email address."
+            password.length < 6 -> "Choose a password of at least 6 characters."
+            isUsernameTaken(username) -> "This identifier is already used. Choose another one."
+            else -> null
+        }
+        if (problem != null) {
+            onResult(ActionResult(success = false, errorMessage = problem))
+            return
+        }
+
+        val cloud = cloudSync
+        if (cloud == null) {
+            onResult(
+                ActionResult(
+                    success = false,
+                    errorMessage = "Account requests need the online mode, which is not set up in this copy of the app."
+                )
+            )
+            return
+        }
+
+        cloud.submitAccountRequest(username, fullName, email, password) { error ->
+            onResult(ActionResult(success = error == null, errorMessage = error))
+        }
+    }
+
+    private fun isUsernameTaken(username: String, ignoredRequestId: String? = null): Boolean {
+        // Compared as sign-in names, so "open.source" is seen as the club "Open Source".
+        return seedAccounts.any { loginNameOf(it.username) == loginNameOf(username) } ||
+            _accountRequests.value.any {
+                it.requestId != ignoredRequestId &&
+                    it.status != ReservationStatus.REJECTED &&
+                    it.username.equals(username, ignoreCase = true)
+            }
+    }
+
+    /** Approves or rejects an account request. Only one account can hold a given identifier. */
+    fun updateAccountRequestStatus(requestId: String, status: ReservationStatus): ActionResult {
+        val cloud = cloudSync
+            ?: return ActionResult(success = false, errorMessage = "Account requests need the online mode.")
+        val request = _accountRequests.value.find { it.requestId == requestId }
+            ?: return ActionResult(success = false, errorMessage = "This request no longer exists.")
+
+        if (status == ReservationStatus.APPROVED && isIdentifierApprovedElsewhere(request)) {
+            return ActionResult(
                 success = false,
-                errorMessage = "Authentication failed: Invalid ${selectedRole.name} ID or Password. Please check your credentials."
+                errorMessage = "Another account already uses the identifier ${request.username}."
             )
         }
+        cloud.setAccountRequestStatus(requestId, status)
+        return ActionResult(success = true)
+    }
+
+    /** True when an approved account, or a built-in one, already holds this request's identifier. */
+    fun isIdentifierApprovedElsewhere(request: AccountRequest): Boolean {
+        return seedAccounts.any { it.username.equals(request.username, ignoreCase = true) } ||
+            _accountRequests.value.any {
+                it.requestId != request.requestId &&
+                    it.status == ReservationStatus.APPROVED &&
+                    it.username.equals(request.username, ignoreCase = true)
+            }
     }
 
     fun buildInitialRooms(): List<Room> {
@@ -323,7 +570,25 @@ object UniversityRepository {
         date: String,
         timeSlot: String,
         purpose: String
-    ) {
+    ): ActionResult {
+        // Several users may ask for the same slot, but not once a booking is approved on it.
+        if (isRoomBookedAt(roomId, date, timeSlot)) {
+            return ActionResult(
+                success = false,
+                errorMessage = "This room is already booked for this time slot. Choose another slot."
+            )
+        }
+        val alreadyRequested = _reservations.value.any { res ->
+            res.roomId == roomId && res.date == date && res.timeSlot == timeSlot &&
+                res.userId == userId && res.status == ReservationStatus.PENDING
+        }
+        if (alreadyRequested) {
+            return ActionResult(
+                success = false,
+                errorMessage = "You already have a pending request for this room and time slot."
+            )
+        }
+
         val newRes = Reservation(
             reservationId = UUID.randomUUID().toString(),
             roomId = roomId,
@@ -334,7 +599,8 @@ object UniversityRepository {
             date = date,
             timeSlot = timeSlot,
             status = ReservationStatus.PENDING,
-            purpose = purpose
+            purpose = purpose,
+            createdAt = System.currentTimeMillis()
         )
 
         val helper = dbHelper
@@ -344,9 +610,34 @@ object UniversityRepository {
         } else {
             _reservations.value += newRes
         }
+        cloudSync?.saveReservation(newRes)
+        return ActionResult(success = true)
     }
 
-    fun updateReservationStatus(reservationId: String, status: ReservationStatus) {
+    /** The approved booking that already holds the room and slot of [reservation], if any. */
+    fun approvedConflictFor(reservation: Reservation): Reservation? {
+        return _reservations.value.firstOrNull { other ->
+            other.reservationId != reservation.reservationId &&
+                other.roomId == reservation.roomId &&
+                other.date == reservation.date &&
+                other.timeSlot == reservation.timeSlot &&
+                other.status == ReservationStatus.APPROVED
+        }
+    }
+
+    /** Changes the status of a booking. Only one booking can be approved per room and slot. */
+    fun updateReservationStatus(reservationId: String, status: ReservationStatus): ActionResult {
+        if (status == ReservationStatus.APPROVED) {
+            val target = _reservations.value.find { it.reservationId == reservationId }
+            val conflict = target?.let { approvedConflictFor(it) }
+            if (conflict != null) {
+                return ActionResult(
+                    success = false,
+                    errorMessage = "This slot is already approved for ${conflict.userName}."
+                )
+            }
+        }
+
         val helper = dbHelper
         if (helper != null) {
             helper.updateReservationStatus(reservationId, status)
@@ -360,6 +651,10 @@ object UniversityRepository {
                 }
             }
         }
+        _reservations.value
+            .find { it.reservationId == reservationId }
+            ?.let { cloudSync?.saveReservation(it) }
+        return ActionResult(success = true)
     }
 
     fun isRoomBookedAt(roomId: String, date: String, timeSlot: String): Boolean {
@@ -403,5 +698,6 @@ object UniversityRepository {
         } else {
             _messages.value += msg
         }
+        cloudSync?.saveMessage(msg)
     }
 }

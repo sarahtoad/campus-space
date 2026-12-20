@@ -1,0 +1,147 @@
+rules_version = '2';
+
+// Security rules for the CampusSpace online copy (Cloud Firestore).
+//
+// Nothing is readable or writable without signing in with Firebase Authentication.
+// Who may do what:
+//   - Administrator : a `users` document with role ADMIN. Approves bookings and accounts.
+//   - Club, teacher : a `users` document created by the organisation.
+//   - New teacher   : an `accountRequests` document, a member once its status is APPROVED.
+// `users` documents cannot be written from the app: they are created in the Firebase
+// console (see docs/INSTALLATION.md).
+// Deploy with:  firebase deploy --only firestore:rules
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---- Who is asking ----
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function profilePath() {
+      return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+
+    function accountRequestPath() {
+      return /databases/$(database)/documents/accountRequests/$(request.auth.uid);
+    }
+
+    function hasProfile() {
+      return signedIn() && exists(profilePath());
+    }
+
+    function isAdmin() {
+      return hasProfile() && get(profilePath()).data.role == 'ADMIN';
+    }
+
+    function isApprovedTeacher() {
+      return signedIn()
+        && exists(accountRequestPath())
+        && get(accountRequestPath()).data.status == 'APPROVED';
+    }
+
+    function isMember() {
+      return hasProfile() || isApprovedTeacher();
+    }
+
+    // Identifier and role of the signed-in member, as the app writes them in its documents.
+    function memberUsername() {
+      return hasProfile() ? get(profilePath()).data.username : get(accountRequestPath()).data.username;
+    }
+
+    function memberRole() {
+      return hasProfile() ? get(profilePath()).data.role : 'TEACHER';
+    }
+
+    // ---- Shape of the data ----
+
+    function isShortText(value, maxLength) {
+      return value is string && value.size() <= maxLength;
+    }
+
+    function isValidReservation(data) {
+      return data.keys().hasOnly([
+               'roomId', 'roomName', 'userId', 'userName', 'userRole',
+               'date', 'timeSlot', 'status', 'purpose', 'createdAt'])
+        && isShortText(data.roomId, 100)
+        && isShortText(data.roomName, 200)
+        && isShortText(data.userId, 100)
+        && isShortText(data.userName, 200)
+        && data.userRole in ['TEACHER', 'CLUB', 'ADMIN']
+        && isShortText(data.date, 20)
+        && isShortText(data.timeSlot, 20)
+        && data.status in ['PENDING', 'APPROVED', 'REJECTED']
+        && isShortText(data.purpose, 2000)
+        && data.createdAt is int;
+    }
+
+    // ---- Collections ----
+
+    // Profiles of the accounts created by the organisation. Read-only for the app.
+    match /users/{userId} {
+      allow read: if signedIn() && (request.auth.uid == userId || isAdmin());
+      allow write: if false;
+    }
+
+    match /reservations/{reservationId} {
+      allow read: if isMember();
+      // A member files a request in their own name, always as PENDING.
+      // The administrator may also create any valid booking.
+      allow create: if isValidReservation(request.resource.data)
+        && (isAdmin()
+            || (isMember()
+                && request.resource.data.userId == memberUsername()
+                && request.resource.data.userRole == memberRole()
+                && request.resource.data.status == 'PENDING'));
+      // Only the administrator approves or rejects, and only the status changes.
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+        && request.resource.data.status in ['PENDING', 'APPROVED', 'REJECTED'];
+      allow delete: if false;
+    }
+
+    match /messages/{messageId} {
+      allow read: if isMember();
+      // A member posts in their own name. Messages cannot be edited or deleted once sent.
+      allow create: if isMember()
+        && request.resource.data.keys().hasOnly([
+             'senderId', 'senderName', 'text', 'timestamp', 'senderRole'])
+        && request.resource.data.senderId == memberUsername()
+        && request.resource.data.senderRole == memberRole()
+        && isShortText(request.resource.data.senderName, 200)
+        && isShortText(request.resource.data.text, 4000)
+        && request.resource.data.timestamp is int;
+      allow update, delete: if false;
+    }
+
+    // A teacher's request to open an account. The document id is the Firebase
+    // Authentication user id, and the identifier is the one the person signs in with,
+    // so a request can only be created by its owner. Only the administrator sees the
+    // list and changes the status.
+    match /accountRequests/{userId} {
+      allow get: if signedIn() && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if signedIn()
+        && request.auth.uid == userId
+        && request.resource.data.keys().hasOnly([
+             'username', 'usernameLower', 'fullName', 'email', 'status', 'createdAt'])
+        && isShortText(request.resource.data.username, 30)
+        && request.resource.data.username.size() >= 3
+        && request.resource.data.username.matches('^[A-Za-z0-9]+([._-][A-Za-z0-9]+)*$')
+        && request.resource.data.usernameLower == request.resource.data.username.lower()
+        && request.auth.token.email.split('@')[0] == request.resource.data.usernameLower
+        && isShortText(request.resource.data.fullName, 200)
+        && request.resource.data.fullName.size() >= 1
+        && isShortText(request.resource.data.email, 200)
+        && request.resource.data.email.matches('^[^@ ]+@[^@ ]+[.][^@ ]+$')
+        && request.resource.data.status == 'PENDING'
+        && request.resource.data.createdAt is int;
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+        && request.resource.data.status in ['PENDING', 'APPROVED', 'REJECTED'];
+      allow delete: if false;
+    }
+  }
+}

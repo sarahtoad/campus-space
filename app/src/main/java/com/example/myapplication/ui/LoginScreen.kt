@@ -37,6 +37,9 @@ fun LoginScreen(
     var passwordInput by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var infoMessage by remember { mutableStateOf<String?>(null) }
+    var isSigningIn by remember { mutableStateOf(false) }
+    var showAccountRequest by remember { mutableStateOf(false) }
     var showDemoAccounts by remember { mutableStateOf(true) }
 
     val scrollState = rememberScrollState()
@@ -232,6 +235,36 @@ fun LoginScreen(
 
                     Spacer(modifier = Modifier.height(18.dp))
 
+                    AnimatedVisibility(visible = infoMessage != null) {
+                        infoMessage?.let { infoText ->
+                            Surface(
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 14.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        Icons.Default.Check,
+                                        contentDescription = "Done",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = infoText,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     AnimatedVisibility(visible = errorMessage != null) {
                         errorMessage?.let { errorText ->
                             Surface(
@@ -264,13 +297,20 @@ fun LoginScreen(
 
                     Button(
                         onClick = {
-                            val result = UniversityRepository.authenticate(usernameInput, passwordInput, selectedRole)
-                            if (result.success && result.user != null) {
-                                onLoginSuccess(result.user)
-                            } else {
-                                errorMessage = result.errorMessage ?: "Invalid credentials."
+                            // Online the answer comes from Firebase; in local demo mode it is immediate.
+                            isSigningIn = true
+                            infoMessage = null
+                            errorMessage = null
+                            UniversityRepository.signIn(usernameInput, passwordInput, selectedRole) { result ->
+                                isSigningIn = false
+                                if (result.success && result.user != null) {
+                                    onLoginSuccess(result.user)
+                                } else {
+                                    errorMessage = result.errorMessage ?: "Invalid credentials."
+                                }
                             }
                         },
+                        enabled = !isSigningIn,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(50.dp),
@@ -284,100 +324,133 @@ fun LoginScreen(
                         )
                     ) {
                         Text(
-                            text = if (selectedRole == UserRole.ADMIN) "Sign In as Admin" else "Sign In",
+                            text = when {
+                                isSigningIn -> "Signing in..."
+                                selectedRole == UserRole.ADMIN -> "Sign In as Admin"
+                                else -> "Sign In"
+                            },
                             fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
+
+                    // Teachers can ask for an account; clubs and the admin use the accounts they were given.
+                    if (selectedRole == UserRole.TEACHER) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        TextButton(onClick = { showAccountRequest = true }) {
+                            Text(
+                                text = "New teacher? Request an account",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
                 }
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            if (!UniversityRepository.isOnline) {
+                Spacer(modifier = Modifier.height(18.dp))
 
-            // Quick Demo Credentials Helper
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-            ) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { showDemoAccounts = !showDemoAccounts },
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                // Demo accounts helper: only in the local demo mode. Online, accounts are
+                // checked by Firebase, where these demo passwords do not exist.
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showDemoAccounts = !showDemoAccounts },
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    Icons.Default.Info,
+                                    contentDescription = "Info",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Demo Accounts (Tap to Auto-fill)",
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 13.sp,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
                             Icon(
-                                Icons.Default.Info,
-                                contentDescription = "Info",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "Demo Accounts (Tap to Auto-fill)",
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 13.sp,
-                                color = MaterialTheme.colorScheme.onSurface
+                                imageVector = if (showDemoAccounts) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                                contentDescription = "Toggle",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
                             )
                         }
-                        Icon(
-                            imageVector = if (showDemoAccounts) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                            contentDescription = "Toggle",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
 
-                    if (showDemoAccounts) {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        DemoAccountRow(
-                            roleName = "System Admin",
-                            username = "admin",
-                            password = "admin123",
-                            role = UserRole.ADMIN,
-                            onSelect = {
-                                selectedRole = UserRole.ADMIN
-                                usernameInput = "admin"
-                                passwordInput = "admin123"
-                                errorMessage = null
-                            }
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        DemoAccountRow(
-                            roleName = "Faculty Teacher",
-                            username = "prof.smith",
-                            password = "teacher123",
-                            role = UserRole.TEACHER,
-                            onSelect = {
-                                selectedRole = UserRole.TEACHER
-                                usernameInput = "prof.smith"
-                                passwordInput = "teacher123"
-                                errorMessage = null
-                            }
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        DemoAccountRow(
-                            roleName = "Student Club",
-                            username = "Open Source",
-                            password = "club123",
-                            role = UserRole.CLUB,
-                            onSelect = {
-                                selectedRole = UserRole.CLUB
-                                usernameInput = "Open Source"
-                                passwordInput = "club123"
-                                errorMessage = null
-                            }
-                        )
+                        if (showDemoAccounts) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            DemoAccountRow(
+                                roleName = "System Admin",
+                                username = "admin",
+                                password = "admin123",
+                                role = UserRole.ADMIN,
+                                onSelect = {
+                                    selectedRole = UserRole.ADMIN
+                                    usernameInput = "admin"
+                                    passwordInput = "admin123"
+                                    errorMessage = null
+                                }
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            DemoAccountRow(
+                                roleName = "Faculty Teacher",
+                                username = "prof.smith",
+                                password = "teacher123",
+                                role = UserRole.TEACHER,
+                                onSelect = {
+                                    selectedRole = UserRole.TEACHER
+                                    usernameInput = "prof.smith"
+                                    passwordInput = "teacher123"
+                                    errorMessage = null
+                                }
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            DemoAccountRow(
+                                roleName = "Student Club",
+                                username = "Open Source",
+                                password = "club123",
+                                role = UserRole.CLUB,
+                                onSelect = {
+                                    selectedRole = UserRole.CLUB
+                                    usernameInput = "Open Source"
+                                    passwordInput = "club123"
+                                    errorMessage = null
+                                }
+                            )
+                        }
                     }
                 }
             }
 
             Spacer(modifier = Modifier.height(16.dp))
         }
+    }
+
+    if (showAccountRequest) {
+        AccountRequestDialog(
+            onDismiss = { showAccountRequest = false },
+            onRequestSent = { username ->
+                showAccountRequest = false
+                selectedRole = UserRole.TEACHER
+                usernameInput = username
+                passwordInput = ""
+                errorMessage = null
+                infoMessage = "Request sent. You can sign in as soon as the administrator approves your account."
+            }
+        )
     }
 }
 

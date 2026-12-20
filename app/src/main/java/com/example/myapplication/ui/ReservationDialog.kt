@@ -5,6 +5,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material3.*
@@ -16,43 +17,64 @@ import androidx.compose.ui.unit.sp
 import com.example.myapplication.data.Reservation
 import com.example.myapplication.data.ReservationStatus
 import com.example.myapplication.data.Room
+import com.example.myapplication.data.SlotState
+import com.example.myapplication.data.TimeSlots
+import com.example.myapplication.data.roomAvailability
+import kotlinx.coroutines.delay
 
+/**
+ * Booking request form: a room, a date and one of the four time slots.
+ * [onSubmit] returns null when the request was accepted, or the reason it was refused.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReservationDialog(
     room: Room,
     existingReservations: List<Reservation> = emptyList(),
-    initialDate: String = "2023-11-20",
+    initialDate: String = TimeSlots.today(),
     onDismiss: () -> Unit,
-    onSubmit: (date: String, timeSlot: String, purpose: String) -> Unit
+    onSubmit: (date: String, timeSlot: String, purpose: String) -> String?
 ) {
-    val presetDates = listOf("2023-11-20", "2023-11-21", "2023-11-22", "2023-11-23", "2023-11-24")
-    val presetSlots = listOf("08:00 - 10:00", "10:00 - 12:00", "13:00 - 15:00", "15:00 - 17:00")
+    val presetDates = remember { TimeSlots.upcomingDays(7) }
+    val presetSlots = TimeSlots.ALL
 
-    var dateInput by remember { mutableStateOf(initialDate) }
+    var dateInput by remember {
+        val today = presetDates.first()
+        mutableStateOf(if (TimeSlots.isValidDate(initialDate) && initialDate >= today) initialDate else today)
+    }
     var timeSlotInput by remember { mutableStateOf(presetSlots.first()) }
     var purposeInput by remember { mutableStateOf("") }
+    var submitError by remember { mutableStateOf<String?>(null) }
 
-    val bookedSlots = existingReservations
-        .filter {
-            it.roomId == room.roomId &&
-                it.date == dateInput &&
-                it.status == ReservationStatus.APPROVED
-        }
-        .map { it.timeSlot }
-        .toSet()
-
-    // Auto-select first available slot if current selection is booked
-    LaunchedEffect(dateInput, bookedSlots) {
-        if (timeSlotInput in bookedSlots) {
-            val firstFree = presetSlots.firstOrNull { it !in bookedSlots }
-            if (firstFree != null) {
-                timeSlotInput = firstFree
-            }
+    // Current time, refreshed so that a slot closes by itself when it ends.
+    val now by produceState(initialValue = System.currentTimeMillis()) {
+        while (true) {
+            delay(20_000)
+            value = System.currentTimeMillis()
         }
     }
 
-    val isSelectedSlotBooked = timeSlotInput in bookedSlots
+    val date = dateInput.trim()
+    val isDateValid = TimeSlots.isValidDate(date) && date >= TimeSlots.today(now)
+    val slotStates = roomAvailability(room.roomId, existingReservations, date, null, now).slots.toMap()
+
+    fun isSelectable(slot: String) = isDateValid && slotStates[slot] == SlotState.FREE
+
+    // Move the selection to the first free slot when the current one is taken or over
+    LaunchedEffect(date, slotStates) {
+        if (!isSelectable(timeSlotInput)) {
+            presetSlots.firstOrNull { isSelectable(it) }?.let { timeSlotInput = it }
+        }
+    }
+
+    val isSelectedSlotFree = isSelectable(timeSlotInput)
+    val canSubmit = isSelectedSlotFree && purposeInput.isNotBlank()
+    val pendingForSlot = existingReservations.count {
+        it.roomId == room.roomId &&
+            it.date == date &&
+            it.timeSlot == timeSlotInput &&
+            it.status == ReservationStatus.PENDING
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -74,7 +96,9 @@ fun ReservationDialog(
         },
         text = {
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Surface(
@@ -93,29 +117,48 @@ fun ReservationDialog(
                     }
                 }
 
-                // Quick Preset Dates
+                // Quick dates: today and the following days
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    presetDates.forEach { date ->
+                    presetDates.forEachIndexed { index, presetDate ->
                         FilterChip(
-                            selected = dateInput == date,
-                            onClick = { dateInput = date },
-                            label = { Text(date, fontSize = 11.sp) }
+                            selected = date == presetDate,
+                            onClick = {
+                                dateInput = presetDate
+                                submitError = null
+                            },
+                            label = {
+                                Text(
+                                    text = when (index) {
+                                        0 -> "Today"
+                                        1 -> "Tomorrow"
+                                        else -> presetDate
+                                    },
+                                    fontSize = 11.sp
+                                )
+                            }
                         )
                     }
                 }
 
                 OutlinedTextField(
                     value = dateInput,
-                    onValueChange = { dateInput = it },
+                    onValueChange = {
+                        dateInput = it
+                        submitError = null
+                    },
                     label = { Text("Date (YYYY-MM-DD)") },
                     leadingIcon = {
                         Icon(Icons.Default.DateRange, contentDescription = null, modifier = Modifier.size(18.dp))
                     },
+                    isError = !isDateValid,
+                    supportingText = if (!isDateValid) {
+                        { Text("Enter a date from today onwards, written as YYYY-MM-DD.") }
+                    } else null,
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp)
@@ -136,14 +179,21 @@ fun ReservationDialog(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             rowSlots.forEach { slot ->
-                                val slotBooked = slot in bookedSlots
+                                val selectable = isSelectable(slot)
                                 FilterChip(
-                                    selected = timeSlotInput == slot && !slotBooked,
-                                    enabled = !slotBooked,
-                                    onClick = { timeSlotInput = slot },
+                                    selected = timeSlotInput == slot && selectable,
+                                    enabled = selectable,
+                                    onClick = {
+                                        timeSlotInput = slot
+                                        submitError = null
+                                    },
                                     label = {
                                         Text(
-                                            text = if (slotBooked) "$slot (Booked)" else slot,
+                                            text = when (slotStates[slot]) {
+                                                SlotState.BOOKED -> "$slot (Booked)"
+                                                SlotState.ENDED -> "$slot (Ended)"
+                                                else -> slot
+                                            },
                                             fontSize = 11.sp
                                         )
                                     },
@@ -154,16 +204,37 @@ fun ReservationDialog(
                     }
                 }
 
+                if (isDateValid && !isSelectedSlotFree) {
+                    Text(
+                        text = "No free slot is left on this date. Choose another date.",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                } else if (isSelectedSlotFree && pendingForSlot > 0) {
+                    Text(
+                        text = if (pendingForSlot == 1) {
+                            "1 request is already waiting for this slot. The administrator approves only one."
+                        } else {
+                            "$pendingForSlot requests are already waiting for this slot. The administrator approves only one."
+                        },
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
                 OutlinedTextField(
                     value = purposeInput,
-                    onValueChange = { purposeInput = it },
+                    onValueChange = {
+                        purposeInput = it
+                        submitError = null
+                    },
                     label = { Text("Purpose / Course / Event") },
                     placeholder = { Text("e.g. Algorithms Exam or Club Workshop") },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp)
                 )
 
-                if (dateInput.isNotBlank() && !isSelectedSlotBooked) {
+                if (isSelectedSlotFree) {
                     Surface(
                         color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f),
                         shape = RoundedCornerShape(12.dp),
@@ -178,7 +249,7 @@ fun ReservationDialog(
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = "${room.name} • $dateInput • $timeSlotInput" +
+                                text = "${room.name} • $date • $timeSlotInput" +
                                     if (purposeInput.isNotBlank()) "\n$purposeInput" else "",
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
@@ -186,16 +257,31 @@ fun ReservationDialog(
                         }
                     }
                 }
+
+                submitError?.let { message ->
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = message,
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
             }
         },
         confirmButton = {
             Button(
                 onClick = {
-                    if (dateInput.isNotBlank() && timeSlotInput.isNotBlank() && purposeInput.isNotBlank() && !isSelectedSlotBooked) {
-                        onSubmit(dateInput.trim(), timeSlotInput, purposeInput.trim())
+                    if (canSubmit) {
+                        submitError = onSubmit(date, timeSlotInput, purposeInput.trim())
                     }
                 },
-                enabled = dateInput.isNotBlank() && timeSlotInput.isNotBlank() && purposeInput.isNotBlank() && !isSelectedSlotBooked,
+                enabled = canSubmit,
                 shape = RoundedCornerShape(10.dp)
             ) {
                 Text("Submit Request")

@@ -61,9 +61,9 @@ fun StatusBadge(status: ReservationStatus) {
 }
 
 @Composable
-fun AvailabilityBadge(isAvailable: Boolean) {
+fun AvailabilityBadge(isAvailable: Boolean, label: String? = null) {
     val color = if (isAvailable) StatusAvailable else StatusOccupied
-    val text = if (isAvailable) "Available" else "Occupied"
+    val text = label ?: if (isAvailable) "Available" else "Occupied"
 
     Surface(
         color = color.copy(alpha = 0.12f),

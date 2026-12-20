@@ -294,6 +294,7 @@ class CampusDatabaseHelper(
             val slotIdx = it.getColumnIndexOrThrow(COL_RES_TIME_SLOT)
             val statusIdx = it.getColumnIndexOrThrow(COL_RES_STATUS)
             val purposeIdx = it.getColumnIndexOrThrow(COL_RES_PURPOSE)
+            val createdAtIdx = it.getColumnIndexOrThrow(COL_RES_CREATED_AT)
 
             while (it.moveToNext()) {
                 reservations.add(
@@ -307,7 +308,8 @@ class CampusDatabaseHelper(
                         date = it.getString(dateIdx),
                         timeSlot = it.getString(slotIdx),
                         status = parseEnum(it.getString(statusIdx), ReservationStatus.PENDING),
-                        purpose = it.getString(purposeIdx)
+                        purpose = it.getString(purposeIdx),
+                        createdAt = it.getLong(createdAtIdx)
                     )
                 )
             }
@@ -320,8 +322,28 @@ class CampusDatabaseHelper(
         return db.insert(
             TABLE_RESERVATIONS,
             null,
-            reservation.toContentValues(createdAt = System.currentTimeMillis())
+            reservation.toContentValues(createdAt = reservation.createdAtOrNow())
         )
+    }
+
+    /** Replaces the whole table with [reservations]; used to mirror the cloud copy. */
+    fun replaceAllReservations(reservations: List<Reservation>) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete(TABLE_RESERVATIONS, null, null)
+            reservations.forEach { reservation ->
+                db.insertWithOnConflict(
+                    TABLE_RESERVATIONS,
+                    null,
+                    reservation.toContentValues(createdAt = reservation.createdAtOrNow()),
+                    SQLiteDatabase.CONFLICT_REPLACE
+                )
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
     }
 
     fun updateReservationStatus(reservationId: String, status: ReservationStatus): Int {
@@ -380,6 +402,26 @@ class CampusDatabaseHelper(
         return db.insert(TABLE_MESSAGES, null, message.toContentValues())
     }
 
+    /** Replaces the whole table with [messages]; used to mirror the cloud copy. */
+    fun replaceAllMessages(messages: List<ChatMessage>) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete(TABLE_MESSAGES, null, null)
+            messages.forEach { message ->
+                db.insertWithOnConflict(
+                    TABLE_MESSAGES,
+                    null,
+                    message.toContentValues(),
+                    SQLiteDatabase.CONFLICT_REPLACE
+                )
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
     // ---- Mapping Helpers ----
 
     private fun UserAccount.toContentValues() = ContentValues().apply {
@@ -401,6 +443,9 @@ class CampusDatabaseHelper(
         put(COL_DEPARTMENT, department)
         put(COL_IS_AVAILABLE, if (isAvailable) 1 else 0)
     }
+
+    private fun Reservation.createdAtOrNow(): Long =
+        if (createdAt > 0L) createdAt else System.currentTimeMillis()
 
     private fun Reservation.toContentValues(createdAt: Long) = ContentValues().apply {
         put(COL_RESERVATION_ID, reservationId)

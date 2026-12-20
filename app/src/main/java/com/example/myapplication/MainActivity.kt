@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBox
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.List
@@ -30,6 +31,7 @@ import com.example.myapplication.ui.theme.MyApplicationTheme
 enum class AppTab(val label: String, val icon: ImageVector) {
     SPACES("Spaces", Icons.Default.Place),
     DASHBOARD("Dashboard", Icons.Default.List),
+    ACCOUNTS("Accounts", Icons.Default.AccountBox),
     CHAT("Messages", Icons.Default.Email),
     PROFILE("Profile", Icons.Default.Person)
 }
@@ -38,6 +40,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         UniversityRepository.init(applicationContext)
+        // The screen below always starts on the login page, so no online session is kept from before.
+        UniversityRepository.signOut()
         setContent {
             MyApplicationTheme {
                 Surface(
@@ -54,6 +58,7 @@ class MainActivity : ComponentActivity() {
                     val rooms by UniversityRepository.rooms.collectAsState()
                     val reservations by UniversityRepository.reservations.collectAsState()
                     val messages by UniversityRepository.messages.collectAsState()
+                    val accountRequests by UniversityRepository.accountRequests.collectAsState()
 
                     var selectedRoomForReservation by remember { mutableStateOf<Pair<Room, String>?>(null) }
 
@@ -64,8 +69,10 @@ class MainActivity : ComponentActivity() {
                     }
 
                     val pendingAdminCount = reservations.count { it.status == ReservationStatus.PENDING }
+                    val pendingAccountCount = accountRequests.count { it.status == ReservationStatus.PENDING }
 
                     fun performLogout() {
+                        UniversityRepository.signOut()
                         isLoggedIn = false
                         currentAccount = null
                         currentUserId = ""
@@ -93,7 +100,7 @@ class MainActivity : ComponentActivity() {
                         // Authenticated Portal (Admin, Teacher, Club) with organized bottom NavigationBar
                         val navTabs = remember(currentUserRole) {
                             if (currentUserRole == UserRole.ADMIN) {
-                                listOf(AppTab.DASHBOARD, AppTab.SPACES, AppTab.CHAT, AppTab.PROFILE)
+                                listOf(AppTab.DASHBOARD, AppTab.ACCOUNTS, AppTab.SPACES, AppTab.CHAT, AppTab.PROFILE)
                             } else {
                                 listOf(AppTab.SPACES, AppTab.DASHBOARD, AppTab.CHAT, AppTab.PROFILE)
                             }
@@ -118,14 +125,22 @@ class MainActivity : ComponentActivity() {
                                             tab.icon
                                         }
 
+                                        // Number of requests waiting for the admin on this tab
+                                        val badgeCount = when {
+                                            currentUserRole != UserRole.ADMIN -> 0
+                                            tab == AppTab.DASHBOARD -> pendingAdminCount
+                                            tab == AppTab.ACCOUNTS -> pendingAccountCount
+                                            else -> 0
+                                        }
+
                                         NavigationBarItem(
                                             selected = isSelected,
                                             onClick = { selectedTab = tab },
                                             icon = {
-                                                if (tab == AppTab.DASHBOARD && currentUserRole == UserRole.ADMIN && pendingAdminCount > 0) {
+                                                if (badgeCount > 0) {
                                                     BadgedBox(
                                                         badge = {
-                                                            Badge { Text(pendingAdminCount.toString()) }
+                                                            Badge { Text(badgeCount.toString()) }
                                                         }
                                                     ) {
                                                         Icon(iconVector, contentDescription = labelText)
@@ -191,6 +206,28 @@ class MainActivity : ComponentActivity() {
                                             )
                                         }
                                     }
+                                    AppTab.ACCOUNTS -> {
+                                        AccountRequestsScreen(
+                                            userName = currentUserName,
+                                            requests = accountRequests,
+                                            isOnline = UniversityRepository.isOnline,
+                                            isIdentifierTaken = { request ->
+                                                UniversityRepository.isIdentifierApprovedElsewhere(request)
+                                            },
+                                            onApprove = { requestId ->
+                                                UniversityRepository.updateAccountRequestStatus(
+                                                    requestId,
+                                                    ReservationStatus.APPROVED
+                                                )
+                                            },
+                                            onReject = { requestId ->
+                                                UniversityRepository.updateAccountRequestStatus(
+                                                    requestId,
+                                                    ReservationStatus.REJECTED
+                                                )
+                                            }
+                                        )
+                                    }
                                     AppTab.CHAT -> {
                                         ChatScreen(
                                             currentUserId = currentUserId,
@@ -236,7 +273,7 @@ class MainActivity : ComponentActivity() {
                             initialDate = initialDate,
                             onDismiss = { selectedRoomForReservation = null },
                             onSubmit = { date, timeSlot, purpose ->
-                                UniversityRepository.requestReservation(
+                                val result = UniversityRepository.requestReservation(
                                     roomId = room.roomId,
                                     roomName = room.name,
                                     userId = currentUserId,
@@ -246,8 +283,14 @@ class MainActivity : ComponentActivity() {
                                     timeSlot = timeSlot,
                                     purpose = purpose
                                 )
-                                selectedRoomForReservation = null
-                                selectedTab = AppTab.DASHBOARD
+                                if (result.success) {
+                                    selectedRoomForReservation = null
+                                    selectedTab = AppTab.DASHBOARD
+                                    null
+                                } else {
+                                    // Keep the form open and show why the request was refused
+                                    result.errorMessage ?: "The request could not be sent."
+                                }
                             }
                         )
                     }

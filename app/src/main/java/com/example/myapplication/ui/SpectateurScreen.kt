@@ -22,12 +22,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.myapplication.data.Reservation
-import com.example.myapplication.data.ReservationStatus
 import com.example.myapplication.data.Room
+import com.example.myapplication.data.RoomAvailability
 import com.example.myapplication.data.RoomType
+import com.example.myapplication.data.SlotState
+import com.example.myapplication.data.TimeSlots
 import com.example.myapplication.data.UserRole
+import com.example.myapplication.data.roomAvailability
 import com.example.myapplication.ui.theme.StatusAvailable
 import com.example.myapplication.ui.theme.StatusOccupied
+import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -43,7 +47,7 @@ fun SpectateurScreen(
     var selectedDeptFilter by remember { mutableStateOf<String?>(null) }
     var selectedSpecificRoomName by remember { mutableStateOf<String?>(null) }
 
-    var selectedDateFilter by remember { mutableStateOf("2023-11-20") }
+    var selectedDateFilter by remember { mutableStateOf(TimeSlots.today()) }
     var selectedTimeSlotFilter by remember { mutableStateOf<String?>(null) }
     var onlyShowAvailable by remember { mutableStateOf(false) }
 
@@ -73,16 +77,23 @@ fun SpectateurScreen(
         }
     }
 
-    val timeSlots = listOf("08:00 - 10:00", "10:00 - 12:00", "13:00 - 15:00", "15:00 - 17:00")
+    val timeSlots = TimeSlots.ALL
 
-    fun isBooked(room: Room): Boolean {
-        return reservations.any { res ->
-            res.roomId == room.roomId &&
-                res.date == selectedDateFilter &&
-                (selectedTimeSlotFilter == null || res.timeSlot == selectedTimeSlotFilter) &&
-                res.status == ReservationStatus.APPROVED
+    // Current time, refreshed regularly: a room frees itself as soon as its booking ends.
+    val now by produceState(initialValue = System.currentTimeMillis()) {
+        while (true) {
+            delay(20_000)
+            value = System.currentTimeMillis()
         }
     }
+
+    val availabilityByRoom = remember(rooms, reservations, selectedDateFilter, selectedTimeSlotFilter, now) {
+        rooms.associate { room ->
+            room.roomId to roomAvailability(room.roomId, reservations, selectedDateFilter, selectedTimeSlotFilter, now)
+        }
+    }
+
+    fun isBooked(room: Room): Boolean = availabilityByRoom[room.roomId]?.isOccupied == true
 
     val filteredRooms = rooms.filter { room ->
         val matchesSearch = room.name.contains(searchQuery, ignoreCase = true) ||
@@ -687,6 +698,16 @@ fun SpectateurScreen(
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("Booked", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.outline)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Ended", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
 
@@ -738,22 +759,15 @@ fun SpectateurScreen(
                     contentPadding = PaddingValues(bottom = 12.dp)
                 ) {
                     items(filteredRooms, key = { it.roomId }) { room ->
-                        val booked = isBooked(room)
-                        val approvedBooking = reservations.find { res ->
-                            res.roomId == room.roomId &&
-                                res.date == selectedDateFilter &&
-                                (selectedTimeSlotFilter == null || res.timeSlot == selectedTimeSlotFilter) &&
-                                res.status == ReservationStatus.APPROVED
-                        }
+                        val availability = availabilityByRoom[room.roomId]
+                            ?: roomAvailability(room.roomId, reservations, selectedDateFilter, selectedTimeSlotFilter, now)
 
                         EnhancedRoomCard(
                             room = room,
                             userRole = userRole,
                             selectedDate = selectedDateFilter,
                             selectedTimeSlot = selectedTimeSlotFilter,
-                            isBookedForSelectedTime = booked,
-                            approvedBooking = approvedBooking,
-                            reservations = reservations,
+                            availability = availability,
                             onReserveClick = { onRoomSelected(room, selectedDateFilter) }
                         )
                     }
@@ -781,7 +795,8 @@ fun CustomDatePickerDialog(
     onDateSelected: (String) -> Unit
 ) {
     var dateInput by remember { mutableStateOf(currentDate) }
-    val presetDates = listOf("2023-11-20", "2023-11-21", "2023-11-22", "2023-11-23", "2023-11-24")
+    val presetDates = remember { TimeSlots.upcomingDays(7) }
+    val isDateValid = TimeSlots.isValidDate(dateInput.trim())
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -810,11 +825,20 @@ fun CustomDatePickerDialog(
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    presetDates.forEach { date ->
+                    presetDates.forEachIndexed { index, date ->
                         FilterChip(
-                            selected = dateInput == date,
+                            selected = dateInput.trim() == date,
                             onClick = { dateInput = date },
-                            label = { Text(date, fontSize = 11.sp) }
+                            label = {
+                                Text(
+                                    text = when (index) {
+                                        0 -> "Today"
+                                        1 -> "Tomorrow"
+                                        else -> date
+                                    },
+                                    fontSize = 11.sp
+                                )
+                            }
                         )
                     }
                 }
@@ -823,6 +847,10 @@ fun CustomDatePickerDialog(
                     value = dateInput,
                     onValueChange = { dateInput = it },
                     label = { Text("Date (YYYY-MM-DD)") },
+                    isError = !isDateValid,
+                    supportingText = if (!isDateValid) {
+                        { Text("Write the date as YYYY-MM-DD.") }
+                    } else null,
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp)
@@ -832,10 +860,11 @@ fun CustomDatePickerDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    if (dateInput.isNotBlank()) {
+                    if (isDateValid) {
                         onDateSelected(dateInput.trim())
                     }
                 },
+                enabled = isDateValid,
                 shape = RoundedCornerShape(10.dp)
             ) {
                 Text("Apply")
@@ -855,13 +884,11 @@ fun EnhancedRoomCard(
     userRole: UserRole,
     selectedDate: String,
     selectedTimeSlot: String?,
-    isBookedForSelectedTime: Boolean,
-    approvedBooking: Reservation?,
-    reservations: List<Reservation>,
+    availability: RoomAvailability,
     onReserveClick: () -> Unit
 ) {
     val canReserve = (userRole == UserRole.TEACHER || userRole == UserRole.CLUB)
-    val timeSlots = listOf("08:00 - 10:00", "10:00 - 12:00", "13:00 - 15:00", "15:00 - 17:00")
+    val activeBooking = availability.activeBooking
 
     val typeLabel = when (room.type) {
         RoomType.AMPHI -> "Amphitheater"
@@ -872,7 +899,7 @@ fun EnhancedRoomCard(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(enabled = canReserve && !isBookedForSelectedTime, onClick = onReserveClick),
+            .clickable(enabled = canReserve && availability.canBook, onClick = onReserveClick),
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
@@ -901,10 +928,10 @@ fun EnhancedRoomCard(
                     )
                 }
 
-                AvailabilityBadge(isAvailable = !isBookedForSelectedTime)
+                AvailabilityBadge(isAvailable = !availability.isOccupied, label = availability.label)
             }
 
-            if (isBookedForSelectedTime && approvedBooking != null) {
+            if (activeBooking != null) {
                 Spacer(modifier = Modifier.height(10.dp))
                 Surface(
                     color = StatusOccupied.copy(alpha = 0.08f),
@@ -923,7 +950,7 @@ fun EnhancedRoomCard(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "${approvedBooking.purpose} (${approvedBooking.userName})",
+                            text = "${activeBooking.purpose} (${activeBooking.userName})",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
                             color = StatusOccupied,
@@ -949,15 +976,13 @@ fun EnhancedRoomCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                timeSlots.forEach { slot ->
-                    val isSlotBooked = reservations.any { res ->
-                        res.roomId == room.roomId &&
-                            res.date == selectedDate &&
-                            res.timeSlot == slot &&
-                            res.status == ReservationStatus.APPROVED
-                    }
+                availability.slots.forEach { (slot, state) ->
                     val isSelected = selectedTimeSlot == slot
-                    val slotColor = if (isSlotBooked) StatusOccupied else StatusAvailable
+                    val slotColor = when (state) {
+                        SlotState.FREE -> StatusAvailable
+                        SlotState.BOOKED -> StatusOccupied
+                        SlotState.ENDED -> MaterialTheme.colorScheme.outline
+                    }
 
                     Surface(
                         color = slotColor.copy(alpha = 0.12f),
@@ -980,7 +1005,11 @@ fun EnhancedRoomCard(
                                 color = slotColor
                             )
                             Text(
-                                text = if (isSlotBooked) "Booked" else "Free",
+                                text = when (state) {
+                                    SlotState.FREE -> "Free"
+                                    SlotState.BOOKED -> "Booked"
+                                    SlotState.ENDED -> "Ended"
+                                },
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = slotColor
@@ -1032,12 +1061,16 @@ fun EnhancedRoomCard(
                 if (canReserve) {
                     Button(
                         onClick = onReserveClick,
-                        enabled = !isBookedForSelectedTime,
+                        enabled = availability.canBook,
                         shape = RoundedCornerShape(10.dp),
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
                     ) {
                         Text(
-                            text = if (!isBookedForSelectedTime) "Book Space" else "Occupied",
+                            text = when {
+                                availability.canBook -> "Book Space"
+                                availability.isOccupied -> availability.label
+                                else -> "No slot left"
+                            },
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold
                         )

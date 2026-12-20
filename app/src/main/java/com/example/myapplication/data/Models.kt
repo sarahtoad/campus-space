@@ -38,7 +38,9 @@ data class Reservation(
     val date: String = "",
     val timeSlot: String = "",
     val status: ReservationStatus = ReservationStatus.PENDING,
-    val purpose: String = ""
+    val purpose: String = "",
+    // Creation time in milliseconds; 0 means "not set yet" (the database fills it in on insert).
+    val createdAt: Long = 0L
 )
 
 data class ChatMessage(
@@ -64,4 +66,24 @@ data class AuthResult(
     val success: Boolean,
     val user: UserAccount? = null,
     val errorMessage: String? = null
+)
+
+/** Outcome of an action that a rule can refuse (booking request, approval, account request). */
+data class ActionResult(
+    val success: Boolean,
+    val errorMessage: String? = null
+)
+
+/**
+ * A teacher's request to open an account. The administrator approves or rejects it.
+ * The password is not part of it: Firebase Authentication keeps it.
+ */
+data class AccountRequest(
+    val requestId: String = "",
+    val username: String = "",
+    val fullName: String = "",
+    val email: String = "",
+    // Same three states as a booking: pending, approved, rejected.
+    val status: ReservationStatus = ReservationStatus.PENDING,
+    val createdAt: Long = 0L
 )

@@ -37,14 +37,14 @@ All Kotlin code lives under `app/src/main/java/com/example/myapplication/`.
 
 ## 2. Where the code is
 
-The project has 19 Kotlin files and 4,654 lines. Two thirds of them are screens.
+The project has 19 Kotlin files and 5,331 lines. Almost two thirds of them are screens.
 
 ```mermaid
 pie showData
     title Lines of Kotlin by area
-    "Screens (ui/)" : 3116
-    "Data (data/)" : 905
-    "Entry point (MainActivity)" : 258
+    "Screens (ui/)" : 3479
+    "Data (data/)" : 1218
+    "Entry point (MainActivity)" : 259
     "Tests" : 211
     "Theme (ui/theme/)" : 164
 ```
@@ -76,7 +76,7 @@ Each diagram shows the file on the left and what it contains on the right.
 
 ### Entry point
 
-#### `MainActivity.kt` · 258 lines
+#### `MainActivity.kt` · 259 lines
 
 The only activity of the app. It decides which screen is on display.
 
@@ -88,13 +88,14 @@ flowchart LR
     F --> C["Login screen or the 4 tabs"]
     F --> D["Booking dialog"]
     F --> E["performLogout()"]
+    F --> G["Admin badge<br/>pending bookings + pending users"]
 ```
 
 Open this file to add a tab, change the tab order or change what happens after sign-in.
 
 ### Data layer (`data/`)
 
-#### `Models.kt` · 67 lines
+#### `Models.kt` · 68 lines
 
 The vocabulary of the app: the kinds of objects every other file uses.
 
@@ -109,71 +110,73 @@ flowchart LR
     D --> D1["Room"]
     D --> D2["Reservation"]
     D --> D3["ChatMessage"]
-    D --> D4["UserAccount"]
+    D --> D4["UserAccount (+ isApproved)"]
     D --> D5["AuthResult"]
 ```
 
 Open this file to add a field to a room, a booking, a message or an account.
 
-#### `UniversityRepository.kt` · 407 lines
+#### `UniversityRepository.kt` · 639 lines
 
-The centre of the app. It holds the current data and applies the rules.
+The centre of the app. It holds the current data, applies the rules, and syncs with Cloud Firestore.
 
 ```mermaid
 flowchart LR
     F(["UniversityRepository.kt"])
     F --> S["Starting data"]
-    F --> L["Live lists"]
-    F --> R["Rules"]
+    F --> L["Live lists (StateFlow)"]
+    F --> R["Rules & Sync"]
     S --> S1["7 demo accounts"]
     S --> S2["53 rooms"]
     S --> S3["3 bookings, 3 messages"]
     L --> L1["rooms"]
     L --> L2["reservations"]
     L --> L3["messages"]
-    R --> R1["authenticate()"]
-    R --> R2["requestReservation()"]
-    R --> R3["updateReservationStatus()"]
+    L --> L4["pendingUsers"]
+    R --> R1["authenticate()<br/>registerAccount()"]
+    R --> R2["approveUserAccount()<br/>rejectUserAccount()"]
+    R --> R3["requestReservation()<br/>updateReservationStatus()"]
     R --> R4["sendMessage()"]
     R --> R5["isRoomBookedAt()<br/>getBookedSlotsForDate()"]
+    R --> R6["setupFirestoreRealtimeSync()"]
 ```
 
-Open this file to change a rule, a demo account or the list of rooms.
+Open this file to change a rule, a demo account, Firestore sync, or the list of rooms.
 
-#### `CampusDatabaseHelper.kt` · 431 lines
+#### `CampusDatabaseHelper.kt` · 511 lines
 
-Everything that touches SQLite: creating the tables and reading or writing rows.
+Everything that touches SQLite: creating/migrating the tables and reading or writing rows.
 
 ```mermaid
 flowchart LR
     F(["CampusDatabaseHelper.kt"])
-    F --> C["Setup"]
+    F --> C["Setup & Migration"]
     F --> R["Read"]
     F --> W["Write"]
     C --> C1["onCreate()<br/>creates the 4 tables"]
     C --> C2["seedDatabase()<br/>inserts the starting data"]
-    C --> C3["onUpgrade()<br/>rebuilds the tables"]
-    R --> R1["findUser()"]
+    C --> C3["onUpgrade() / onOpen()<br/>ensureColumnsExist(), syncSeededRooms()"]
+    R --> R1["findUser() / getAllUsers()"]
     R --> R2["getAllRooms()"]
     R --> R3["getAllReservations()"]
     R --> R4["getAllMessages()"]
-    W --> W1["insertReservation()"]
-    W --> W2["updateReservationStatus()"]
+    W --> W1["insertUser()<br/>updateUserApproval()<br/>deleteUser()"]
+    W --> W2["insertReservation()<br/>updateReservationStatus()"]
     W --> W3["insertMessage()"]
 ```
 
-Open this file to add a column or a table. Raise `DATABASE_VERSION` when the schema changes.
+Open this file to add a column or a table. Raise `DATABASE_VERSION` (currently `6`) when the schema changes.
 
 ### Screens (`ui/`)
 
-#### `LoginScreen.kt` · 458 lines
+#### `LoginScreen.kt` · 714 lines
 
-The first screen: choose a role, type a username and a password.
+The first screen: choose a role, sign in, or request a new Teacher/Club account.
 
 ```mermaid
 flowchart LR
     F(["LoginScreen.kt"])
-    F --> A["LoginScreen<br/>role choice and sign-in form"]
+    F --> A["LoginScreen<br/>role choice, sign-in & registration form"]
     F --> B["RoleSelectionChip<br/>one role button"]
     F --> C["DemoAccountRow<br/>one demo account, tap to fill"]
 ```
@@ -217,15 +220,16 @@ flowchart LR
     F --> B["UserReservationCard<br/>one request"]
 ```
 
-#### `AdminDashboardScreen.kt` · 318 lines
+#### `AdminDashboardScreen.kt` · 425 lines
 
-The **Approvals** tab of the administrator: every request, with the two decision buttons.
+The **Approvals** tab of the administrator: pending account registrations and every booking request, each with Approve and Reject buttons.
 
 ```mermaid
 flowchart LR
     F(["AdminDashboardScreen.kt"])
-    F --> A["AdminDashboardScreen<br/>counters, status filter, list"]
+    F --> A["AdminDashboardScreen<br/>counters, pending accounts, status filter, list"]
     F --> B["AdminReservationCard<br/>one request with Approve and Reject"]
+    F --> C["AdminPendingUserCard<br/>one pending user with Approve and Reject"]
 ```
 
 #### `ChatScreen.kt` · 198 lines

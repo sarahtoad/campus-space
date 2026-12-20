@@ -1,22 +1,22 @@
 # CampusSpace
 
-CampusSpace is an Android app for booking university rooms. Teachers and student clubs request a room for a time slot, and an administrator approves or rejects each request.
+CampusSpace is an Android app for booking university rooms. Teachers and student clubs can request an account, request a room for a time slot, and coordinate in a shared chat, while an administrator approves or rejects accounts and booking requests.
 
 | Topic | Detail |
 |---|---|
 | **Platform** | Android 7.0 or newer (API 24+) |
 | **Language** | Kotlin 1.8 |
 | **Interface** | Jetpack Compose, Material 3 |
-| **Storage** | SQLite, on the device only (no server) |
+| **Storage** | Local SQLite (`campus_space.db`, v6) with optional Cloud Firestore real-time sync |
 | **Build** | Gradle 8.0, Android Gradle Plugin 8.0.2, JDK 17 |
 
 ## What each role can do
 
-| Role | Browse rooms | Request a booking | Approve or reject | Messages |
-|---|:-:|:-:|:-:|:-:|
-| **Teacher** | Yes | Yes | No | Yes |
-| **Club** | Yes | Yes | No | Yes |
-| **Admin** | Yes | No | Yes | Yes |
+| Role | Create account | Browse rooms | Request a booking | Approve accounts & bookings | Messages |
+|---|:-:|:-:|:-:|:-:|:-:|
+| **Teacher** | Yes (needs Admin approval) | Yes | Yes | No | Yes |
+| **Club** | Yes (needs Admin approval) | Yes | Yes | No | Yes |
+| **Admin** | No | Yes | No | Yes | Yes |
 
 ## Quick start
 
@@ -38,7 +38,7 @@ The login screen lists these accounts. Tap one to fill in the form.
 
 ## How it works
 
-The app has three layers. Each layer only talks to the one below it.
+The app has three layers, plus optional real-time synchronization with Cloud Firestore.
 
 ```mermaid
 flowchart TD
@@ -46,11 +46,13 @@ flowchart TD
     REPO["Repository<br/>rules and current data"]
     DB["Database helper<br/>reads and writes"]
     FILE[("SQLite file<br/>on the phone")]
+    FS[("Cloud Firestore<br/>optional real-time sync")]
 
     UI --> REPO --> DB --> FILE
+    REPO <-->|"when Firebase is configured"| FS
 ```
 
-More diagrams (navigation, booking lifecycle, database tables) are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+More diagrams (navigation, account approval, booking lifecycle, database tables) are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Repository layout
 

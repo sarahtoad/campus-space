@@ -22,6 +22,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.myapplication.data.Reservation
 import com.example.myapplication.data.ReservationStatus
+import com.example.myapplication.data.UniversityRepository
+import com.example.myapplication.data.UserAccount
 import com.example.myapplication.data.UserRole
 import com.example.myapplication.ui.theme.StatusAvailable
 import com.example.myapplication.ui.theme.StatusOccupied
@@ -119,6 +121,48 @@ fun AdminDashboardScreen(
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onBackground
             )
+
+            val pendingUsers by UniversityRepository.pendingUsers.collectAsState()
+
+            if (pendingUsers.isNotEmpty()) {
+                Surface(
+                    color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.4f),
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.3f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 12.dp)
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "Pending Account Registrations (${pendingUsers.size})",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer
+                            )
+                            Badge(containerColor = MaterialTheme.colorScheme.tertiary) {
+                                Text(pendingUsers.size.toString())
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        pendingUsers.forEach { user ->
+                            AdminPendingUserCard(
+                                user = user,
+                                onApprove = { UniversityRepository.approveUserAccount(user.username) },
+                                onReject = { UniversityRepository.rejectUserAccount(user.username) }
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                        }
+                    }
+                }
+            }
 
             Spacer(modifier = Modifier.height(8.dp))
 
@@ -311,6 +355,69 @@ fun AdminReservationCard(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Approve", fontWeight = FontWeight.SemiBold)
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun AdminPendingUserCard(
+    user: UserAccount,
+    onApprove: () -> Unit,
+    onReject: () -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(
+                        text = user.fullName,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "${user.username} • ${user.department} • ${user.email}",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                RoleBadge(role = user.role)
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onReject,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text("Reject", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                }
+
+                Button(
+                    onClick = onApprove,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(8.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = StatusAvailable)
+                ) {
+                    Text("Approve User", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }

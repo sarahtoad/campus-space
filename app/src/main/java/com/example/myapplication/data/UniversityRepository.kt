@@ -157,6 +157,9 @@ object UniversityRepository {
     private val _messages = MutableStateFlow(seedMessages)
     val messages: StateFlow<List<ChatMessage>> = _messages.asStateFlow()
 
+    private val _pendingUsers = MutableStateFlow<List<UserAccount>>(emptyList())
+    val pendingUsers: StateFlow<List<UserAccount>> = _pendingUsers.asStateFlow()
+
     /**
      * Initializes the SQLite database helper and loads persisted state into reactive StateFlows.
      * Safe to call multiple times (only initializes once).
@@ -167,6 +170,7 @@ object UniversityRepository {
         val helper = CampusDatabaseHelper(context.applicationContext)
         dbHelper = helper
         refreshFromDatabase()
+        setupFirestoreRealtimeSync()
     }
 
     private fun refreshFromDatabase() {
@@ -174,10 +178,184 @@ object UniversityRepository {
         _rooms.value = helper.getAllRooms()
         _reservations.value = helper.getAllReservations()
         _messages.value = helper.getAllMessages()
+        _pendingUsers.value = helper.getAllUsers().filter { !it.isApproved }
+    }
+
+    private fun setupFirestoreRealtimeSync() {
+        runCatching {
+            val firestore = com.google.firebase.firestore.FirebaseFirestore.getInstance()
+
+            // Real-time Reservations Sync
+            firestore.collection("reservations")
+                .addSnapshotListener { snapshot, error ->
+                    if (error != null || snapshot == null) return@addSnapshotListener
+                    val onlineReservations = mutableListOf<Reservation>()
+                    for (doc in snapshot.documents) {
+                        runCatching {
+                            val res = Reservation(
+                                reservationId = doc.getString("reservationId") ?: doc.id,
+                                roomId = doc.getString("roomId") ?: "",
+                                roomName = doc.getString("roomName") ?: "",
+                                userId = doc.getString("userId") ?: "",
+                                userName = doc.getString("userName") ?: "",
+                                userRole = runCatching { UserRole.valueOf(doc.getString("userRole") ?: "TEACHER") }.getOrDefault(UserRole.TEACHER),
+                                date = doc.getString("date") ?: "",
+                                timeSlot = doc.getString("timeSlot") ?: "",
+                                status = runCatching { ReservationStatus.valueOf(doc.getString("status") ?: "PENDING") }.getOrDefault(ReservationStatus.PENDING),
+                                purpose = doc.getString("purpose") ?: ""
+                            )
+                            onlineReservations.add(res)
+                            dbHelper?.insertReservation(res)
+                        }
+                    }
+                    if (onlineReservations.isNotEmpty()) {
+                        _reservations.value = onlineReservations
+                    }
+                }
+
+            // Real-time Chat Messages Sync
+            firestore.collection("messages")
+                .addSnapshotListener { snapshot, error ->
+                    if (error != null || snapshot == null) return@addSnapshotListener
+                    val onlineMessages = mutableListOf<ChatMessage>()
+                    for (doc in snapshot.documents) {
+                        runCatching {
+                            val msg = ChatMessage(
+                                messageId = doc.getString("messageId") ?: doc.id,
+                                senderId = doc.getString("senderId") ?: "",
+                                senderName = doc.getString("senderName") ?: "",
+                                text = doc.getString("text") ?: "",
+                                timestamp = doc.getLong("timestamp") ?: System.currentTimeMillis(),
+                                senderRole = runCatching { UserRole.valueOf(doc.getString("senderRole") ?: "TEACHER") }.getOrDefault(UserRole.TEACHER)
+                            )
+                            onlineMessages.add(msg)
+                            dbHelper?.insertMessage(msg)
+                        }
+                    }
+                    if (onlineMessages.isNotEmpty()) {
+                        _messages.value = onlineMessages.sortedBy { it.timestamp }
+                    }
+                }
+
+            // Real-time Registered Users Sync
+            firestore.collection("users")
+                .addSnapshotListener { snapshot, error ->
+                    if (error != null || snapshot == null) return@addSnapshotListener
+                    for (doc in snapshot.documents) {
+                        runCatching {
+                            val user = UserAccount(
+                                username = doc.getString("username") ?: doc.id,
+                                passwordHash = doc.getString("passwordHash") ?: "",
+                                fullName = doc.getString("fullName") ?: "",
+                                role = runCatching { UserRole.valueOf(doc.getString("role") ?: "TEACHER") }.getOrDefault(UserRole.TEACHER),
+                                department = doc.getString("department") ?: "General",
+                                email = doc.getString("email") ?: "",
+                                title = doc.getString("title") ?: "",
+                                isApproved = doc.getBoolean("isApproved") ?: true
+                            )
+                            dbHelper?.insertUser(user)
+                        }
+                    }
+                    refreshFromDatabase()
+                }
+        }
     }
 
     fun canAccessChat(role: UserRole): Boolean {
         return true
+    }
+
+    fun registerAccount(
+        fullNameInput: String,
+        usernameInput: String,
+        emailInput: String,
+        departmentInput: String,
+        passwordInput: String,
+        selectedRole: UserRole
+    ): AuthResult {
+        val username = usernameInput.trim()
+        val password = passwordInput.trim()
+        val fullName = fullNameInput.trim()
+        val email = emailInput.trim()
+        val department = departmentInput.trim().ifBlank { "Informatique" }
+
+        if (username.isBlank() || password.isBlank() || fullName.isBlank()) {
+            return AuthResult(
+                success = false,
+                errorMessage = "Please fill in all required registration fields (Full Name, Username, and Password)."
+            )
+        }
+
+        val existing = dbHelper?.findUser(username, selectedRole)
+            ?: seedAccounts.find { it.username.equals(username, ignoreCase = true) }
+
+        if (existing != null) {
+            return AuthResult(
+                success = false,
+                errorMessage = "Username '$username' is already registered. Please sign in or choose another ID."
+            )
+        }
+
+        val newUser = UserAccount(
+            username = username,
+            passwordHash = password,
+            fullName = fullName,
+            role = selectedRole,
+            department = department,
+            email = email,
+            title = if (selectedRole == UserRole.TEACHER) "Faculty Member" else "Student Club",
+            isApproved = false
+        )
+
+        dbHelper?.insertUser(newUser)
+        refreshFromDatabase()
+
+        // Push new user to Cloud Firestore (Real-Time Online Sync)
+        runCatching {
+            val firestore = com.google.firebase.firestore.FirebaseFirestore.getInstance()
+            firestore.collection("users").document(username).set(
+                mapOf(
+                    "username" to newUser.username,
+                    "passwordHash" to newUser.passwordHash,
+                    "fullName" to newUser.fullName,
+                    "role" to newUser.role.name,
+                    "department" to newUser.department,
+                    "email" to newUser.email,
+                    "title" to newUser.title,
+                    "isApproved" to false
+                )
+            )
+        }
+
+        return AuthResult(
+            success = true,
+            user = newUser,
+            errorMessage = null
+        )
+    }
+
+    fun approveUserAccount(username: String) {
+        val helper = dbHelper
+        if (helper != null) {
+            helper.updateUserApproval(username, isApproved = true)
+            refreshFromDatabase()
+        }
+        runCatching {
+            val firestore = com.google.firebase.firestore.FirebaseFirestore.getInstance()
+            firestore.collection("users").document(username).update("isApproved", true)
+        }
+    }
+
+    fun rejectUserAccount(username: String) {
+        val helper = dbHelper
+        if (helper != null) {
+            helper.deleteUser(username)
+            refreshFromDatabase()
+        }
+        runCatching {
+            val firestore = com.google.firebase.firestore.FirebaseFirestore.getInstance()
+            firestore.collection("users").document(username).delete()
+        }
     }
 
     fun authenticate(usernameInput: String, passwordInput: String, selectedRole: UserRole): AuthResult {
@@ -202,14 +380,28 @@ object UniversityRepository {
             }
         }
 
-        return if (match != null && match.passwordHash == password) {
-            AuthResult(success = true, user = match)
-        } else {
-            AuthResult(
-                success = false,
-                errorMessage = "Authentication failed: Invalid ${selectedRole.name} ID or Password. Please check your credentials."
-            )
+        if (match != null) {
+            if (match.passwordHash != password) {
+                return AuthResult(
+                    success = false,
+                    errorMessage = "Authentication failed: Invalid password for ${match.username}. Please check your credentials."
+                )
+            }
+
+            if (!match.isApproved) {
+                return AuthResult(
+                    success = false,
+                    errorMessage = "Registration Pending: Your account ($username) is waiting for Administrator approval before you can sign in."
+                )
+            }
+
+            return AuthResult(success = true, user = match)
         }
+
+        return AuthResult(
+            success = false,
+            errorMessage = "Authentication failed: Invalid ${selectedRole.name} ID or Password. Please check your credentials."
+        )
     }
 
     fun buildInitialRooms(): List<Room> {
@@ -344,6 +536,25 @@ object UniversityRepository {
         } else {
             _reservations.value += newRes
         }
+
+        // Real-time Cloud Sync
+        runCatching {
+            val firestore = com.google.firebase.firestore.FirebaseFirestore.getInstance()
+            firestore.collection("reservations").document(newRes.reservationId).set(
+                mapOf(
+                    "reservationId" to newRes.reservationId,
+                    "roomId" to newRes.roomId,
+                    "roomName" to newRes.roomName,
+                    "userId" to newRes.userId,
+                    "userName" to newRes.userName,
+                    "userRole" to newRes.userRole.name,
+                    "date" to newRes.date,
+                    "timeSlot" to newRes.timeSlot,
+                    "status" to newRes.status.name,
+                    "purpose" to newRes.purpose
+                )
+            )
+        }
     }
 
     fun updateReservationStatus(reservationId: String, status: ReservationStatus) {
@@ -359,6 +570,12 @@ object UniversityRepository {
                     it
                 }
             }
+        }
+
+        // Real-time Cloud Sync
+        runCatching {
+            val firestore = com.google.firebase.firestore.FirebaseFirestore.getInstance()
+            firestore.collection("reservations").document(reservationId).update("status", status.name)
         }
     }
 
@@ -402,6 +619,21 @@ object UniversityRepository {
             _messages.value = helper.getAllMessages()
         } else {
             _messages.value += msg
+        }
+
+        // Real-time Cloud Sync
+        runCatching {
+            val firestore = com.google.firebase.firestore.FirebaseFirestore.getInstance()
+            firestore.collection("messages").document(msg.messageId).set(
+                mapOf(
+                    "messageId" to msg.messageId,
+                    "senderId" to msg.senderId,
+                    "senderName" to msg.senderName,
+                    "text" to msg.text,
+                    "timestamp" to msg.timestamp,
+                    "senderRole" to msg.senderRole.name
+                )
+            )
         }
     }
 }

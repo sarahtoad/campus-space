@@ -6,13 +6,13 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
 class CampusDatabaseHelper(
-    context: Context,
+    val context: Context,
     databaseName: String? = DATABASE_NAME
 ) : SQLiteOpenHelper(context, databaseName, null, DATABASE_VERSION) {
 
     companion object {
         const val DATABASE_NAME = "campus_space.db"
-        const val DATABASE_VERSION = 5
+        const val DATABASE_VERSION = 6
 
         // Table names
         private const val TABLE_USERS = "users"
@@ -28,6 +28,7 @@ class CampusDatabaseHelper(
         private const val COL_DEPARTMENT = "department"
         private const val COL_EMAIL = "email"
         private const val COL_TITLE = "title"
+        private const val COL_IS_APPROVED = "is_approved"
 
         // Rooms columns
         private const val COL_ROOM_ID = "room_id"
@@ -74,7 +75,8 @@ class CampusDatabaseHelper(
                 $COL_ROLE TEXT NOT NULL,
                 $COL_DEPARTMENT TEXT NOT NULL,
                 $COL_EMAIL TEXT NOT NULL,
-                $COL_TITLE TEXT NOT NULL
+                $COL_TITLE TEXT NOT NULL,
+                $COL_IS_APPROVED INTEGER NOT NULL DEFAULT 1
             )
             """.trimIndent()
         )
@@ -142,7 +144,14 @@ class CampusDatabaseHelper(
     override fun onOpen(db: SQLiteDatabase) {
         super.onOpen(db)
         if (!db.isReadOnly) {
+            ensureColumnsExist(db)
             syncSeededRooms(db)
+        }
+    }
+
+    private fun ensureColumnsExist(db: SQLiteDatabase) {
+        runCatching {
+            db.execSQL("ALTER TABLE $TABLE_USERS ADD COLUMN $COL_IS_APPROVED INTEGER NOT NULL DEFAULT 1")
         }
     }
 
@@ -210,7 +219,8 @@ class CampusDatabaseHelper(
     // ---- Users DAO Operations ----
 
     fun findUser(username: String, role: UserRole): UserAccount? {
-        val db = readableDatabase
+        val db = writableDatabase
+        ensureColumnsExist(db)
         val cursor = db.query(
             TABLE_USERS,
             null,
@@ -222,6 +232,8 @@ class CampusDatabaseHelper(
         )
         return cursor.use {
             if (it.moveToFirst()) {
+                val aIdx = it.getColumnIndex(COL_IS_APPROVED)
+                val isApproved = if (aIdx != -1) it.getInt(aIdx) == 1 else true
                 UserAccount(
                     username = it.getString(it.getColumnIndexOrThrow(COL_USERNAME)),
                     passwordHash = it.getString(it.getColumnIndexOrThrow(COL_PASSWORD_HASH)),
@@ -229,12 +241,79 @@ class CampusDatabaseHelper(
                     role = parseEnum(it.getString(it.getColumnIndexOrThrow(COL_ROLE)), UserRole.TEACHER),
                     department = it.getString(it.getColumnIndexOrThrow(COL_DEPARTMENT)),
                     email = it.getString(it.getColumnIndexOrThrow(COL_EMAIL)),
-                    title = it.getString(it.getColumnIndexOrThrow(COL_TITLE))
+                    title = it.getString(it.getColumnIndexOrThrow(COL_TITLE)),
+                    isApproved = isApproved
                 )
             } else {
                 null
             }
         }
+    }
+
+    fun getAllUsers(): List<UserAccount> {
+        val users = mutableListOf<UserAccount>()
+        val db = writableDatabase
+        ensureColumnsExist(db)
+        val cursor = db.query(TABLE_USERS, null, null, null, null, null, null)
+        cursor.use {
+            val uIdx = it.getColumnIndexOrThrow(COL_USERNAME)
+            val pIdx = it.getColumnIndexOrThrow(COL_PASSWORD_HASH)
+            val fIdx = it.getColumnIndexOrThrow(COL_FULL_NAME)
+            val rIdx = it.getColumnIndexOrThrow(COL_ROLE)
+            val dIdx = it.getColumnIndexOrThrow(COL_DEPARTMENT)
+            val eIdx = it.getColumnIndexOrThrow(COL_EMAIL)
+            val tIdx = it.getColumnIndexOrThrow(COL_TITLE)
+            val aIdx = it.getColumnIndex(COL_IS_APPROVED)
+
+            while (it.moveToNext()) {
+                val isApproved = if (aIdx != -1) it.getInt(aIdx) == 1 else true
+                users.add(
+                    UserAccount(
+                        username = it.getString(uIdx),
+                        passwordHash = it.getString(pIdx),
+                        fullName = it.getString(fIdx),
+                        role = parseEnum(it.getString(rIdx), UserRole.TEACHER),
+                        department = it.getString(dIdx),
+                        email = it.getString(eIdx),
+                        title = it.getString(tIdx),
+                        isApproved = isApproved
+                    )
+                )
+            }
+        }
+        return users
+    }
+
+    fun insertUser(user: UserAccount): Long {
+        val db = writableDatabase
+        return db.insertWithOnConflict(
+            TABLE_USERS,
+            null,
+            user.toContentValues(),
+            SQLiteDatabase.CONFLICT_REPLACE
+        )
+    }
+
+    fun updateUserApproval(username: String, isApproved: Boolean): Int {
+        val db = writableDatabase
+        val values = ContentValues().apply {
+            put(COL_IS_APPROVED, if (isApproved) 1 else 0)
+        }
+        return db.update(
+            TABLE_USERS,
+            values,
+            "$COL_USERNAME = ?",
+            arrayOf(username)
+        )
+    }
+
+    fun deleteUser(username: String): Int {
+        val db = writableDatabase
+        return db.delete(
+            TABLE_USERS,
+            "$COL_USERNAME = ?",
+            arrayOf(username)
+        )
     }
 
     // ---- Rooms DAO Operations ----
@@ -390,6 +469,7 @@ class CampusDatabaseHelper(
         put(COL_DEPARTMENT, department)
         put(COL_EMAIL, email)
         put(COL_TITLE, title)
+        put(COL_IS_APPROVED, if (isApproved) 1 else 0)
     }
 
     private fun Room.toContentValues() = ContentValues().apply {

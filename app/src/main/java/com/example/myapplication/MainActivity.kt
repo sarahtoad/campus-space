@@ -54,6 +54,7 @@ class MainActivity : ComponentActivity() {
                     val rooms by UniversityRepository.rooms.collectAsState()
                     val reservations by UniversityRepository.reservations.collectAsState()
                     val messages by UniversityRepository.messages.collectAsState()
+                    val pendingUsers by UniversityRepository.pendingUsers.collectAsState()
 
                     var selectedRoomForReservation by remember { mutableStateOf<Pair<Room, String>?>(null) }
 
@@ -63,7 +64,7 @@ class MainActivity : ComponentActivity() {
                             res.userId == currentUserId
                     }
 
-                    val pendingAdminCount = reservations.count { it.status == ReservationStatus.PENDING }
+                    val pendingAdminCount = reservations.count { it.status == ReservationStatus.PENDING } + pendingUsers.size
 
                     fun performLogout() {
                         isLoggedIn = false

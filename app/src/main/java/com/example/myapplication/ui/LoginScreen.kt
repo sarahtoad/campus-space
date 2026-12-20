@@ -33,10 +33,17 @@ fun LoginScreen(
     onLoginSuccess: (userAccount: UserAccount) -> Unit
 ) {
     var selectedRole by remember { mutableStateOf(UserRole.TEACHER) }
+    var isRegisterMode by remember { mutableStateOf(false) }
+
     var usernameInput by remember { mutableStateOf("") }
     var passwordInput by remember { mutableStateOf("") }
+    var fullNameInput by remember { mutableStateOf("") }
+    var emailInput by remember { mutableStateOf("") }
+    var departmentInput by remember { mutableStateOf("Informatique") }
+
     var passwordVisible by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var successNotice by remember { mutableStateOf<String?>(null) }
     var showDemoAccounts by remember { mutableStateOf(true) }
 
     val scrollState = rememberScrollState()
@@ -109,9 +116,69 @@ fun LoginScreen(
 
             Spacer(modifier = Modifier.height(20.dp))
 
+            // Mode Switcher Tabs
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(4.dp)
+                ) {
+                    Surface(
+                        onClick = {
+                            isRegisterMode = false
+                            errorMessage = null
+                            successNotice = null
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (!isRegisterMode) MaterialTheme.colorScheme.surface else Color.Transparent,
+                        shadowElevation = if (!isRegisterMode) 1.dp else 0.dp,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 10.dp)) {
+                            Text(
+                                text = "Sign In",
+                                fontWeight = if (!isRegisterMode) FontWeight.Bold else FontWeight.Medium,
+                                fontSize = 13.sp,
+                                color = if (!isRegisterMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    Surface(
+                        onClick = {
+                            isRegisterMode = true
+                            errorMessage = null
+                            successNotice = null
+                            if (selectedRole == UserRole.ADMIN) {
+                                selectedRole = UserRole.TEACHER
+                            }
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (isRegisterMode) MaterialTheme.colorScheme.surface else Color.Transparent,
+                        shadowElevation = if (isRegisterMode) 1.dp else 0.dp,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 10.dp)) {
+                            Text(
+                                text = "Create Account",
+                                fontWeight = if (isRegisterMode) FontWeight.Bold else FontWeight.Medium,
+                                fontSize = 13.sp,
+                                color = if (isRegisterMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
             // Role Selector Header
             Text(
-                text = "Select Account Type",
+                text = if (isRegisterMode) "Select Account Role" else "Select Account Type",
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onBackground,
                 modifier = Modifier
@@ -145,21 +212,23 @@ fun LoginScreen(
                     modifier = Modifier.weight(1f)
                 )
 
-                RoleSelectionChip(
-                    title = "Admin",
-                    icon = Icons.Default.Lock,
-                    isSelected = selectedRole == UserRole.ADMIN,
-                    onClick = {
-                        selectedRole = UserRole.ADMIN
-                        errorMessage = null
-                    },
-                    modifier = Modifier.weight(1f)
-                )
+                if (!isRegisterMode) {
+                    RoleSelectionChip(
+                        title = "Admin",
+                        icon = Icons.Default.Lock,
+                        isSelected = selectedRole == UserRole.ADMIN,
+                        onClick = {
+                            selectedRole = UserRole.ADMIN
+                            errorMessage = null
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Authentication Card
+            // Authentication / Registration Card
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(20.dp),
@@ -179,10 +248,18 @@ fun LoginScreen(
                         RoleBadge(role = selectedRole)
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
-                            text = when (selectedRole) {
-                                UserRole.ADMIN -> "System Administrator Sign In"
-                                UserRole.TEACHER -> "Faculty Member Sign In"
-                                UserRole.CLUB -> "Student Organization Sign In"
+                            text = if (isRegisterMode) {
+                                when (selectedRole) {
+                                    UserRole.TEACHER -> "Request Faculty Account"
+                                    UserRole.CLUB -> "Request Student Club Account"
+                                    else -> "Request Account Access"
+                                }
+                            } else {
+                                when (selectedRole) {
+                                    UserRole.ADMIN -> "System Administrator Sign In"
+                                    UserRole.TEACHER -> "Faculty Member Sign In"
+                                    UserRole.CLUB -> "Student Organization Sign In"
+                                }
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold,
@@ -192,45 +269,164 @@ fun LoginScreen(
 
                     Spacer(modifier = Modifier.height(16.dp))
 
-                    OutlinedTextField(
-                        value = usernameInput,
-                        onValueChange = {
-                            usernameInput = it
-                            errorMessage = null
-                        },
-                        label = { Text(if (selectedRole == UserRole.ADMIN) "Admin Username" else "Username / ID") },
-                        leadingIcon = { Icon(Icons.Default.Person, contentDescription = "User") },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp)
-                    )
+                    if (isRegisterMode) {
+                        OutlinedTextField(
+                            value = fullNameInput,
+                            onValueChange = {
+                                fullNameInput = it
+                                errorMessage = null
+                            },
+                            label = { Text("Full Name / Organization Name") },
+                            placeholder = { Text("e.g. Dr. Alan Smith or Open Source Club") },
+                            leadingIcon = { Icon(Icons.Default.Person, contentDescription = "Full Name") },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp)
+                        )
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                        Spacer(modifier = Modifier.height(12.dp))
 
-                    OutlinedTextField(
-                        value = passwordInput,
-                        onValueChange = {
-                            passwordInput = it
-                            errorMessage = null
-                        },
-                        label = { Text("Password") },
-                        leadingIcon = { Icon(Icons.Default.Lock, contentDescription = "Password") },
-                        trailingIcon = {
-                            TextButton(onClick = { passwordVisible = !passwordVisible }) {
-                                Text(
-                                    text = if (passwordVisible) "Hide" else "Show",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                        },
-                        visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp)
-                    )
+                        OutlinedTextField(
+                            value = usernameInput,
+                            onValueChange = {
+                                usernameInput = it
+                                errorMessage = null
+                            },
+                            label = { Text("Desired Username / ID") },
+                            placeholder = { Text("e.g. prof.smith or club.tech") },
+                            leadingIcon = { Icon(Icons.Default.AccountCircle, contentDescription = "User ID") },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp)
+                        )
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        OutlinedTextField(
+                            value = departmentInput,
+                            onValueChange = {
+                                departmentInput = it
+                                errorMessage = null
+                            },
+                            label = { Text("Department") },
+                            placeholder = { Text("e.g. Informatique, Math, SM, SNV") },
+                            leadingIcon = { Icon(Icons.Default.Place, contentDescription = "Department") },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp)
+                        )
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        OutlinedTextField(
+                            value = emailInput,
+                            onValueChange = {
+                                emailInput = it
+                                errorMessage = null
+                            },
+                            label = { Text("Email Address") },
+                            placeholder = { Text("e.g. user@univ-alger.dz") },
+                            leadingIcon = { Icon(Icons.Default.Email, contentDescription = "Email") },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp)
+                        )
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        OutlinedTextField(
+                            value = passwordInput,
+                            onValueChange = {
+                                passwordInput = it
+                                errorMessage = null
+                            },
+                            label = { Text("Password") },
+                            leadingIcon = { Icon(Icons.Default.Lock, contentDescription = "Password") },
+                            trailingIcon = {
+                                TextButton(onClick = { passwordVisible = !passwordVisible }) {
+                                    Text(
+                                        text = if (passwordVisible) "Hide" else "Show",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            },
+                            visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                    } else {
+                        OutlinedTextField(
+                            value = usernameInput,
+                            onValueChange = {
+                                usernameInput = it
+                                errorMessage = null
+                            },
+                            label = { Text(if (selectedRole == UserRole.ADMIN) "Admin Username" else "Username / ID") },
+                            leadingIcon = { Icon(Icons.Default.Person, contentDescription = "User") },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp)
+                        )
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        OutlinedTextField(
+                            value = passwordInput,
+                            onValueChange = {
+                                passwordInput = it
+                                errorMessage = null
+                            },
+                            label = { Text("Password") },
+                            leadingIcon = { Icon(Icons.Default.Lock, contentDescription = "Password") },
+                            trailingIcon = {
+                                TextButton(onClick = { passwordVisible = !passwordVisible }) {
+                                    Text(
+                                        text = if (passwordVisible) "Hide" else "Show",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            },
+                            visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                    }
 
                     Spacer(modifier = Modifier.height(18.dp))
+
+                    AnimatedVisibility(visible = successNotice != null) {
+                        successNotice?.let { noticeText ->
+                            Surface(
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 14.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        Icons.Default.Check,
+                                        contentDescription = "Success",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = noticeText,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
 
                     AnimatedVisibility(visible = errorMessage != null) {
                         errorMessage?.let { errorText ->
@@ -262,32 +458,92 @@ fun LoginScreen(
                         }
                     }
 
-                    Button(
-                        onClick = {
-                            val result = UniversityRepository.authenticate(usernameInput, passwordInput, selectedRole)
-                            if (result.success && result.user != null) {
-                                onLoginSuccess(result.user)
-                            } else {
-                                errorMessage = result.errorMessage ?: "Invalid credentials."
+                    if (isRegisterMode) {
+                        Button(
+                            onClick = {
+                                val result = UniversityRepository.registerAccount(
+                                    fullNameInput = fullNameInput,
+                                    usernameInput = usernameInput,
+                                    emailInput = emailInput,
+                                    departmentInput = departmentInput,
+                                    passwordInput = passwordInput,
+                                    selectedRole = selectedRole
+                                )
+                                if (result.success) {
+                                    successNotice = "Registration submitted successfully! Please wait for Administrator approval before signing in."
+                                    errorMessage = null
+                                    fullNameInput = ""
+                                    usernameInput = ""
+                                    emailInput = ""
+                                    passwordInput = ""
+                                } else {
+                                    errorMessage = result.errorMessage ?: "Registration failed."
+                                    successNotice = null
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(50.dp),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text(
+                                text = "Submit Account Request",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+
+                        TextButton(
+                            onClick = {
+                                isRegisterMode = false
+                                errorMessage = null
+                                successNotice = null
+                            },
+                            modifier = Modifier.padding(top = 8.dp)
+                        ) {
+                            Text("Already have an account? Sign In", fontSize = 12.sp)
+                        }
+                    } else {
+                        Button(
+                            onClick = {
+                                val result = UniversityRepository.authenticate(usernameInput, passwordInput, selectedRole)
+                                if (result.success && result.user != null) {
+                                    onLoginSuccess(result.user)
+                                } else {
+                                    errorMessage = result.errorMessage ?: "Invalid credentials."
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(50.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (selectedRole == UserRole.ADMIN) {
+                                    MaterialTheme.colorScheme.tertiary
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                }
+                            )
+                        ) {
+                            Text(
+                                text = if (selectedRole == UserRole.ADMIN) "Sign In as Admin" else "Sign In",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+
+                        if (selectedRole != UserRole.ADMIN) {
+                            TextButton(
+                                onClick = {
+                                    isRegisterMode = true
+                                    errorMessage = null
+                                    successNotice = null
+                                },
+                                modifier = Modifier.padding(top = 8.dp)
+                            ) {
+                                Text("Don't have an account? Request Access", fontSize = 12.sp)
                             }
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(50.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (selectedRole == UserRole.ADMIN) {
-                                MaterialTheme.colorScheme.tertiary
-                            } else {
-                                MaterialTheme.colorScheme.primary
-                            }
-                        )
-                    ) {
-                        Text(
-                            text = if (selectedRole == UserRole.ADMIN) "Sign In as Admin" else "Sign In",
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
+                        }
                     }
                 }
             }

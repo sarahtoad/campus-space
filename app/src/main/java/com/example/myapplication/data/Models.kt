@@ -57,7 +57,8 @@ data class UserAccount(
     val role: UserRole,
     val department: String = "General",
     val email: String = "",
-    val title: String = ""
+    val title: String = "",
+    val isApproved: Boolean = true
 )
 
 data class AuthResult(

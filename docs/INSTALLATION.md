@@ -80,6 +80,8 @@ Open **CampusSpace** on the device. The accounts that work depend on how the app
 | Teacher | `prof.smith` | `teacher123` |
 | Club | `Open Source` | `club123` |
 
+The accounts reserved for testing, and the scenarios to run, are in [TESTING.md](TESTING.md).
+
 ## 5. Online mode
 
 Sign-in, bookings and messages go through a Firebase project. The app finds that project in one file: `app/google-services.json`.

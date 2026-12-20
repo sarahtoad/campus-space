@@ -102,6 +102,7 @@ A diagram for every source file is in [docs/PROJECT_STRUCTURE.md](docs/PROJECT_S
 | [Installation](docs/INSTALLATION.md) | Build and run the app on your machine |
 | [Architecture](docs/ARCHITECTURE.md) | Understand how the app works |
 | [Project structure](docs/PROJECT_STRUCTURE.md) | Find which file to open |
+| [Testing](docs/TESTING.md) | Test the app, report a defect or prepare a hotfix |
 
 ## Tests
 
